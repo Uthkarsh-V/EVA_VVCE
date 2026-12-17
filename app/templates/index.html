@@ -4,6 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>E.V.A — Educational Virtual Assistant | VVCE CSE (AI &amp; ML)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/static/css/styles.css" />
 </head>
 <body>
@@ -164,6 +167,10 @@
           </div>
         </div>
         <div class="topbar-actions">
+          <button id="cmd-open-btn" class="cmd-trigger" title="Quick Search & Actions (Ctrl + K)">
+            <span>🔍 Search or jump...</span>
+            <kbd>Ctrl K</kbd>
+          </button>
           <button id="db-backend-badge" class="pill pill-success pill-btn" title="Connect Supabase Database or Embed in Website">● SQLite Active • ⚙️ DB</button>
           <button id="theme-toggle-btn" class="icon-btn" title="Toggle Light / Dark theme">🌙</button>
         </div>
@@ -208,10 +215,13 @@
           <div class="chat-main card">
             <div class="chat-toolbar">
               <div class="quick-prompts" id="quick-prompts"></div>
-              <label class="toggle-chip" title="Show technical RBAC pipeline & intent trace">
-                <input type="checkbox" id="toggle-trace" />
-                <span>🔍 Inspector</span>
-              </label>
+              <div class="row-gap">
+                <button type="button" id="clear-chat-btn" class="btn btn-sm btn-ghost" title="Clear conversation history">🗑️ Clear</button>
+                <label class="toggle-chip" title="Show technical RBAC pipeline & intent trace">
+                  <input type="checkbox" id="toggle-trace" />
+                  <span>🔍 Inspector</span>
+                </label>
+              </div>
             </div>
             <div id="chat-messages" class="chat-messages"></div>
             <form id="chat-form" class="chat-input-row">
@@ -261,7 +271,13 @@
         </div>
 
         <div class="card mt-16">
-          <h3>📅 Weekly Class Timetable</h3>
+          <div class="row-between mb-12">
+            <h3 style="margin-bottom:0;">📅 Weekly Class Timetable</h3>
+            <div class="day-pills" id="tt-view-toggle">
+              <button type="button" class="day-pill active" data-ttview="matrix">📊 Weekly Grid</button>
+              <button type="button" class="day-pill" data-ttview="list">📋 List View</button>
+            </div>
+          </div>
           <div id="portal-timetable" class="table-wrap"></div>
         </div>
 
@@ -650,6 +666,7 @@
         </div>
       </div>
       <div class="eva-widget-actions">
+        <button id="eva-widget-clear" class="icon-btn btn-sm" title="Clear Chat">🗑️</button>
         <button id="eva-widget-expand" class="icon-btn btn-sm" title="Open Full Chat">↗</button>
         <button id="eva-widget-close" class="icon-btn btn-sm" title="Minimize">✕</button>
       </div>
@@ -710,6 +727,18 @@
         </div>
         <pre id="embed-snippet" class="code-block mt-8" style="max-height:90px;"></pre>
       </div>
+    </div>
+  </div>
+
+  <!-- Command Palette (Ctrl + K) -->
+  <div id="cmd-palette" class="modal-overlay hidden" role="dialog" aria-label="Quick Search and Actions">
+    <div class="cmd-card">
+      <div class="cmd-input-wrap">
+        <span>🔍</span>
+        <input type="text" id="cmd-input" placeholder="Search subjects, notices, exams, study guides, or jump to a view..." autocomplete="off" />
+        <kbd>ESC</kbd>
+      </div>
+      <div id="cmd-results" class="cmd-results"></div>
     </div>
   </div>
 

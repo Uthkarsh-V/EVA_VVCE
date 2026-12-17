@@ -10,7 +10,7 @@ from app.database import get_db
 from app.models import ChatMessage, User
 from app.schemas import ChatRequest, ChatResponse
 from app.security.auth import get_current_user
-from app.security.rbac import build_rbac_context
+from app.security.rbac import build_rbac_context, log_audit_event
 
 router = APIRouter(prefix="/api/chat", tags=["E.V.A Core Chat"])
 
@@ -53,6 +53,26 @@ def chat_history(
             for r in rows
         ]
     }
+
+
+@router.delete("/history")
+def clear_chat_history(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    deleted = db.query(ChatMessage).filter(ChatMessage.user_id == current_user.id).delete()
+    db.commit()
+    ctx = build_rbac_context(current_user)
+    log_audit_event(
+        db,
+        user=current_user,
+        action="chat_history_cleared",
+        namespace_requested="own_chat",
+        namespaces_allowed=ctx.all_namespaces_display,
+        route_taken="chat_routes",
+        detail=f"Cleared {deleted} messages",
+    )
+    return {"deleted": deleted, "message": "Chat history cleared."}
 
 
 @router.get("/nudges")

@@ -144,3 +144,34 @@ def test_system_supabase_rbac_and_embed_script(client, auth_header):
     emb = client.get("/embed.js")
     assert emb.status_code == 200
     assert "E.V.A" in emb.text
+
+
+def test_receipt_slides_search_and_clear_chat(client, auth_header):
+    stu_headers = auth_header("uthkarsh", "student123")
+
+    # 1. Printable Fee Receipt for paid fee
+    dash = client.get("/api/student/dashboard", headers=stu_headers).json()
+    paid_fee = [f for f in dash["fees"]["fees"] if f["status"] == "paid"][0]
+    rcpt = client.get(f"/api/student/fees/{paid_fee['id']}/receipt", headers=stu_headers)
+    assert rcpt.status_code == 200
+    assert "PAID" in rcpt.text
+    assert "4VV24CI172" in rcpt.text
+
+    # 2. Printable Slide Deck for approved Universal Study Guide
+    guides = client.get("/api/academic/universal-guides", headers=stu_headers).json()["guides"]
+    assert len(guides) >= 1
+    slides = client.get(f"/api/academic/universal-guides/{guides[0]['id']}/slides", headers=stu_headers)
+    assert slides.status_code == 200
+    assert "Slide 1" in slides.text
+
+    # 3. RBAC Global Search excludes staff_private for student
+    srch = client.get("/api/academic/search?q=NBA", headers=stu_headers)
+    assert srch.status_code == 200
+    titles = [r["title"] for r in srch.json()["results"]]
+    assert not any("STAFF ONLY" in t for t in titles)
+
+    # 4. Clear own chat history
+    client.post("/api/chat/ask", json={"query": "Show my timetable"}, headers=stu_headers)
+    clr = client.delete("/api/chat/history", headers=stu_headers)
+    assert clr.status_code == 200
+    assert client.get("/api/chat/history", headers=stu_headers).json()["messages"] == []

@@ -7,6 +7,7 @@ const state = {
   currentTemplateKey: "ieee",
   portalTimetableSlots: [],
   selectedDay: "ALL",
+  ttViewMode: "matrix",
   slideIndices: {},
 };
 
@@ -451,8 +452,20 @@ async function loadHomeOverview() {
       const avgCie = (dash.marks.records || []).length
         ? (dash.marks.records.reduce((a, b) => a + b.total_cie, 0) / dash.marks.records.length).toFixed(1)
         : "—";
+      const attNum = Number(attPct) || 0;
+      const circ = 2 * Math.PI * 22;
+      const offset = circ - (Math.min(100, attNum) / 100) * circ;
+      const ringColor = attNum >= 85 ? "var(--success)" : attNum >= 75 ? "var(--warn)" : "var(--danger)";
       kpiBox.innerHTML = `
-        <div class="kpi-card"><div class="kpi-label">Overall Attendance</div><div class="kpi-val">${attPct}%</div><div class="kpi-sub">Target ≥ 85%</div></div>
+        <div class="kpi-card kpi-ring-wrap">
+          <svg width="56" height="56" viewBox="0 0 56 56">
+            <circle cx="28" cy="28" r="22" fill="none" stroke="var(--border)" stroke-width="6"></circle>
+            <circle cx="28" cy="28" r="22" fill="none" stroke="${ringColor}" stroke-width="6" stroke-linecap="round"
+              stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${offset.toFixed(1)}" transform="rotate(-90 28 28)"></circle>
+            <text x="28" y="32" text-anchor="middle" font-size="11" font-weight="800" fill="var(--text)">${attNum}%</text>
+          </svg>
+          <div><div class="kpi-label">Overall Attendance</div><div class="kpi-sub">VTU Target ≥ 85%</div></div>
+        </div>
         <div class="kpi-card"><div class="kpi-label">Average CIE</div><div class="kpi-val">${avgCie}<span style="font-size:0.9rem;color:var(--muted)">/50</span></div><div class="kpi-sub">Across ${(dash.marks.records || []).length} subjects</div></div>
         <div class="kpi-card"><div class="kpi-label">Fee Balance</div><div class="kpi-val">₹${Number(due).toLocaleString()}</div><div class="kpi-sub">${due > 0 ? "Action needed" : "All cleared"}</div></div>
         <div class="kpi-card"><div class="kpi-label">Next Exam</div><div class="kpi-val" style="font-size:1.2rem;">${nextExam ? nextExam.subject_code : "None"}</div><div class="kpi-sub">${nextExam ? `${nextExam.exam_type} on ${nextExam.exam_date}` : "No upcoming exams"}</div></div>
@@ -509,8 +522,13 @@ function appendChatBubble(query, res) {
     ${citesHtml ? `<div class="ns-tags mt-8">${citesHtml}</div>` : ""}
     <div class="msg-meta">
       <span class="badge ${badgeClass}">${routeLabel}</span>
+      <button type="button" class="copy-msg-btn">📋 Copy</button>
     </div>
   `;
+  eDiv.querySelector(".copy-msg-btn").addEventListener("click", async () => {
+    await navigator.clipboard.writeText(res.answer || "");
+    toast("Copied response!");
+  });
   box.appendChild(eDiv);
   box.scrollTop = box.scrollHeight;
 }
@@ -589,11 +607,38 @@ function renderTimetableTable() {
     ? state.portalTimetableSlots
     : state.portalTimetableSlots.filter((s) => s.day === state.selectedDay);
 
-  document.getElementById("portal-timetable").innerHTML = slots.length
-    ? `<table><thead><tr><th>Day</th><th>Time</th><th>Subject</th><th>Faculty</th><th>Room</th></tr></thead><tbody>${slots
-        .map((s) => `<tr><td><strong>${s.day}</strong></td><td>${s.time}</td><td><code>${s.subject_code}</code> ${escapeHtml(s.subject_name)}${s.is_lab ? ' <span class="badge badge-rag">Lab</span>' : ""}</td><td>${escapeHtml(s.faculty)}</td><td>${escapeHtml(s.room)}</td></tr>`)
-        .join("")}</tbody></table>`
-    : `<p class="muted-small">No classes scheduled for ${state.selectedDay}.</p>`;
+  if (!slots.length) {
+    document.getElementById("portal-timetable").innerHTML = `<p class="muted-small">No classes scheduled for ${state.selectedDay}.</p>`;
+    return;
+  }
+
+  if (state.ttViewMode === "matrix" && state.selectedDay === "ALL") {
+    const days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    const times = [...new Set(slots.map((s) => s.time))];
+    const byKey = {};
+    slots.forEach((s) => { byKey[`${s.day}|${s.time}`] = s; });
+
+    document.getElementById("portal-timetable").innerHTML = `<table class="tt-matrix">
+      <thead><tr><th>Time</th>${days.map((d) => `<th>${d}</th>`).join("")}</tr></thead>
+      <tbody>${times.map((t) => `<tr>
+        <td><strong style="font-size:0.78rem;white-space:nowrap;">${escapeHtml(t)}</strong></td>
+        ${days.map((d) => {
+          const s = byKey[`${d}|${t}`];
+          if (!s) return `<td><div class="tt-empty">—</div></td>`;
+          return `<td><div class="tt-slot-card ${s.is_lab ? "is-lab" : ""}">
+            <strong><code>${s.subject_code}</code></strong>
+            <div>${escapeHtml(s.subject_name)}</div>
+            <div class="muted-small">${escapeHtml(s.faculty)} • ${escapeHtml(s.room)}</div>
+          </div></td>`;
+        }).join("")}
+      </tr>`).join("")}</tbody>
+    </table>`;
+    return;
+  }
+
+  document.getElementById("portal-timetable").innerHTML = `<table><thead><tr><th>Day</th><th>Time</th><th>Subject</th><th>Faculty</th><th>Room</th></tr></thead><tbody>${slots
+    .map((s) => `<tr><td><strong>${s.day}</strong></td><td>${s.time}</td><td><code>${s.subject_code}</code> ${escapeHtml(s.subject_name)}${s.is_lab ? ' <span class="badge badge-rag">Lab</span>' : ""}</td><td>${escapeHtml(s.faculty)}</td><td>${escapeHtml(s.room)}</td></tr>`)
+    .join("")}</tbody></table>`;
 }
 
 async function loadPortal() {
@@ -646,7 +691,7 @@ async function loadPortal() {
                 ${
                   f.status !== "paid" && ["student", "parent"].includes(state.user.role)
                     ? `<button class="btn btn-sm btn-primary pay-fee-btn" data-id="${f.id}">Pay Now</button>`
-                    : `<span class="muted-small">${escapeHtml(f.receipt_no || "")}</span>`
+                    : `<button class="btn btn-sm btn-secondary view-receipt-btn" data-id="${f.id}">🧾 Receipt (${escapeHtml(f.receipt_no || "Paid")})</button>`
                 }
               </div>
             </div>`;
@@ -665,6 +710,10 @@ async function loadPortal() {
           toast(err.message);
         }
       })
+    );
+
+    document.querySelectorAll(".view-receipt-btn").forEach((b) =>
+      b.addEventListener("click", () => openAuthorizedHtml(`/api/student/fees/${b.dataset.id}/receipt`))
     );
 
     document.getElementById("portal-notices").innerHTML = (d.notices.notices || [])
@@ -771,6 +820,7 @@ async function loadGuides() {
                 <div><strong><code>${g.subject_code}</code> ${escapeHtml(g.subject_name)}</strong> <span class="badge ${g.status === "approved" ? "badge-tool" : "badge-llm"}">${g.status.toUpperCase()}</span></div>
                 <div class="row-gap">
                   <span class="muted-small">Merged Sections: ${escapeHtml(g.merged_from_sections)} • Approved: ${escapeHtml(g.approved_by || "Pending")}</span>
+                  <button class="btn btn-sm btn-secondary open-deck-btn" data-id="${g.id}">🖥️ Presentation Deck</button>
                   ${canManage && state.user.is_senior_professor && g.status !== "approved" ? `<button class="btn btn-sm btn-success approve-guide-btn" data-id="${g.id}">✓ Approve Guide</button>` : ""}
                 </div>
               </div>
@@ -783,6 +833,10 @@ async function loadGuides() {
           )
           .join("")
       : `<p class="muted-small">No approved Universal Study Guides yet.</p>`;
+
+    gList.querySelectorAll(".open-deck-btn").forEach((b) =>
+      b.addEventListener("click", () => openAuthorizedHtml(`/api/academic/universal-guides/${b.dataset.id}/slides`))
+    );
 
     gList.querySelectorAll(".approve-guide-btn").forEach((b) =>
       b.addEventListener("click", async () => {
@@ -949,6 +1003,93 @@ function showTemplate(key) {
 }
 
 // Event Bindings
+async function openAuthorizedHtml(url) {
+  try {
+    const res = await fetch(url, {
+      headers: state.token ? { Authorization: `Bearer ${state.token}` } : {},
+    });
+    if (!res.ok) throw new Error("Unable to open document.");
+    const html = await res.text();
+    const w = window.open("", "_blank");
+    if (w) {
+      w.document.open();
+      w.document.write(html);
+      w.document.close();
+    } else {
+      toast("Allow pop-ups to view printable document.");
+    }
+  } catch (err) {
+    toast(err.message);
+  }
+}
+
+async function clearEvaChatHistory() {
+  try {
+    await api("/api/chat/history", { method: "DELETE" });
+    await loadChatHistory();
+    toast("Conversation cleared.");
+  } catch (err) {
+    toast(err.message);
+  }
+}
+
+const STATIC_CMD_ACTIONS = [
+  { title: "🏠 Go to Overview", subtitle: "Dashboard & snapshot", action: () => switchTab("home") },
+  { title: "💬 Open Ask E.V.A", subtitle: "Full conversational workspace", action: () => switchTab("chat") },
+  { title: "🎓 Open Academics & Fees", subtitle: "Timetable, attendance, marks, fees", action: () => switchTab("portal") },
+  { title: "⭐ Open Feedback Surveys", subtitle: "5-step AI faculty feedback", action: () => switchTab("surveys") },
+  { title: "📚 Open Universal Study Guides", subtitle: "Merged notes, slides & Q-bank", action: () => switchTab("guides") },
+  { title: "🌙 Toggle Light / Dark Theme", subtitle: "Switch workspace appearance", action: () => document.getElementById("theme-toggle-btn").click() },
+  { title: "🔌 Open Supabase & Embed Settings", subtitle: "Database & website integration", action: () => openIntegrationsModal() },
+];
+
+function openCommandPalette() {
+  const modal = document.getElementById("cmd-palette");
+  modal.classList.remove("hidden");
+  const inp = document.getElementById("cmd-input");
+  inp.value = "";
+  renderCmdResults("");
+  setTimeout(() => inp.focus(), 40);
+}
+
+async function renderCmdResults(q) {
+  const box = document.getElementById("cmd-results");
+  const ql = q.trim().toLowerCase();
+  const quick = STATIC_CMD_ACTIONS.filter(
+    (a) => !ql || a.title.toLowerCase().includes(ql) || a.subtitle.toLowerCase().includes(ql)
+  );
+  let dynamicItems = [];
+  if (ql.length >= 2) {
+    try {
+      const data = await api(`/api/academic/search?q=${encodeURIComponent(q.trim())}`);
+      dynamicItems = (data.results || []).map((r) => ({
+        title: r.title,
+        subtitle: r.subtitle,
+        action: () => switchTab(r.tab),
+      }));
+    } catch {
+      dynamicItems = [];
+    }
+  }
+  const combined = [...dynamicItems, ...quick].slice(0, 10);
+  box.innerHTML = combined.length
+    ? combined
+        .map(
+          (item, i) => `<button type="button" class="cmd-item" data-cidx="${i}">
+            <span><strong>${escapeHtml(item.title)}</strong><div class="muted-small">${escapeHtml(item.subtitle)}</div></span>
+            <span class="muted-small">↵</span>
+          </button>`
+        )
+        .join("")
+    : `<div class="muted-small" style="padding:12px;">No matching campus records or actions.</div>`;
+  box.querySelectorAll(".cmd-item").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      document.getElementById("cmd-palette").classList.add("hidden");
+      combined[Number(btn.dataset.cidx)].action();
+    })
+  );
+}
+
 async function openIntegrationsModal() {
   const modal = document.getElementById("integrations-modal");
   modal.classList.remove("hidden");
@@ -1070,6 +1211,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   // Floating Meta-AI-style E.V.A Agent controls
   document.getElementById("eva-fab").addEventListener("click", () => toggleEvaWidget(true));
   document.getElementById("eva-widget-close").addEventListener("click", () => toggleEvaWidget(false));
+  document.getElementById("eva-widget-clear").addEventListener("click", clearEvaChatHistory);
+  document.getElementById("clear-chat-btn").addEventListener("click", clearEvaChatHistory);
   document.getElementById("eva-widget-expand").addEventListener("click", () => {
     toggleEvaWidget(false);
     switchTab("chat");
@@ -1078,10 +1221,34 @@ document.addEventListener("DOMContentLoaded", async () => {
     e.preventDefault();
     sendFloatingWidgetQuery(document.getElementById("eva-widget-input").value);
   });
+
+  // Command Palette (Ctrl + K) & Timetable Matrix toggle
+  document.getElementById("cmd-open-btn").addEventListener("click", openCommandPalette);
+  document.getElementById("cmd-input").addEventListener("input", (e) => renderCmdResults(e.target.value));
+  document.getElementById("cmd-palette").addEventListener("click", (e) => {
+    if (e.target.id === "cmd-palette") e.target.classList.add("hidden");
+  });
+  document.querySelectorAll("#tt-view-toggle .day-pill").forEach((p) =>
+    p.addEventListener("click", () => {
+      document.querySelectorAll("#tt-view-toggle .day-pill").forEach((x) => x.classList.remove("active"));
+      p.classList.add("active");
+      state.ttViewMode = p.dataset.ttview;
+      renderTimetableTable();
+    })
+  );
+
   document.addEventListener("keydown", (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key === "/" && state.user) {
       e.preventDefault();
       toggleEvaWidget();
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k" && state.user) {
+      e.preventDefault();
+      openCommandPalette();
+    }
+    if (e.key === "Escape") {
+      document.getElementById("cmd-palette").classList.add("hidden");
+      document.getElementById("integrations-modal").classList.add("hidden");
     }
   });
   const micBtn = document.getElementById("eva-voice-btn");
