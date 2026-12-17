@@ -628,8 +628,9 @@ def generate_mentor_with_thinking(
             + (f"2. Grounded with uploaded file `{attachment['filename']}` ({attachment.get('structure_summary', '')}).\n" if attachment else "2. Evaluated recent conversation context + VVCE syllabus/student context.\n")
             + "3. Generated structured Gemini-style explanation with examples."
         )
+        banner = "" if llm_text.lstrip().startswith("⚠️") else FALLBACK_BANNER
         return (
-            FALLBACK_BANNER + llm_text,
+            banner + llm_text,
             active_persona,
             ["Explain with a concrete example", "Give me exam/viva questions on this", "Check my timetable & attendance"],
             trace,
