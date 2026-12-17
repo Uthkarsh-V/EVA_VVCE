@@ -101,7 +101,7 @@ def test_supabase_connection(
     _current_user: User = Depends(require_roles("staff", "management")),
 ):
     norm_url = normalize_db_url(payload.database_url)
-    if not norm_url.startswith("postgresql://"):
+    if not norm_url.startswith(("postgresql://", "postgresql+psycopg://", "postgresql+psycopg2://")):
         raise HTTPException(status_code=400, detail="Please enter a valid postgresql:// or postgres:// Supabase URI.")
 
     try:
@@ -120,7 +120,7 @@ def connect_and_seed_supabase(
     _current_user: User = Depends(require_roles("staff", "management")),
 ):
     norm_url = normalize_db_url(payload.database_url)
-    if not norm_url.startswith("postgresql://"):
+    if not norm_url.startswith(("postgresql://", "postgresql+psycopg://", "postgresql+psycopg2://")):
         raise HTTPException(status_code=400, detail="Please enter a valid postgresql:// or postgres:// Supabase URI.")
 
     try:
