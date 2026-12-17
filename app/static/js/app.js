@@ -1312,6 +1312,29 @@ async function loadBotpressWidgetIfEnabled() {
       sc.src = cfg.webchat_url;
       sc.defer = true;
       document.body.appendChild(sc);
+      return;
+    }
+    if (/^https?:\/\//i.test(cfg.webchat_url) && !document.getElementById("botpress-cloud-fab")) {
+      const btn = document.createElement("button");
+      btn.id = "botpress-cloud-fab";
+      btn.type = "button";
+      btn.className = "bp-cloud-fab";
+      btn.innerHTML = `<span>🤖</span><span>Botpress Cloud</span>`;
+
+      const drawer = document.createElement("div");
+      drawer.id = "botpress-cloud-drawer";
+      drawer.className = "bp-cloud-drawer hidden";
+      drawer.innerHTML = `
+        <div class="bp-cloud-header">
+          <strong>🤖 Botpress Cloud Webchat</strong>
+          <button type="button" class="btn btn-sm btn-secondary" id="bp-cloud-close">✕</button>
+        </div>
+        <iframe src="${escapeHtml(cfg.webchat_url)}" title="Botpress Cloud Webchat" allow="microphone"></iframe>
+      `;
+      btn.addEventListener("click", () => drawer.classList.toggle("hidden"));
+      drawer.querySelector("#bp-cloud-close").addEventListener("click", () => drawer.classList.add("hidden"));
+      document.body.appendChild(btn);
+      document.body.appendChild(drawer);
     }
   } catch {
     // ignore
