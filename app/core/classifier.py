@@ -139,6 +139,8 @@ INTENT_EXEMPLARS: dict[str, list[str]] = {
         "multilingual parent notification settings kannada hindi",
     ],
     "doubt_fallback": [
+        "what can you help me with how can you assist",
+        "suggest final year ai machine learning project ideas",
         "explain backpropagation and gradient descent",
         "what is the difference between cnn and rnn",
         "help me understand attention mechanism",
@@ -151,6 +153,7 @@ INTENT_EXEMPLARS: dict[str, list[str]] = {
         "write python code for binary search graph bfs dfs",
         "what is machine learning supervised vs unsupervised learning",
         "hi hello who are you help me with college stress",
+        "i feel stressed anxious overwhelmed tired about exams",
     ],
 }
 
@@ -199,10 +202,10 @@ class IntentClassifier:
         if not q_clean:
             return IntentPrediction(intent="doubt_fallback", confidence=0.0, method="empty")
 
-        # 1. Deterministic high-precision phrase match
+        # 1. Deterministic high-precision phrase match (word-boundary safe so 'fee' never matches 'feel')
         for intent, keywords in DETERMINISTIC_RULES:
             for kw in keywords:
-                if kw in q_clean:
+                if re.search(rf"\b{re.escape(kw)}\b", q_clean):
                     return IntentPrediction(intent=intent, confidence=0.96, method="deterministic")
 
         # 2. TF-IDF Cosine Similarity over curated exemplars

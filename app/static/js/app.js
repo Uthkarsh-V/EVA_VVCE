@@ -73,12 +73,27 @@ function escapeHtml(str) {
     .replace(/>/g, "&gt;");
 }
 
-// Clean Markdown + Table renderer for chat & study guides
+// Clean Markdown + Table + Code Block renderer for chat & study guides
 function renderMarkdown(md) {
   const lines = escapeHtml(md || "").split("\n");
   let html = "";
   let inTable = false;
-  let inList = false;
+  let listTag = "";
+  let inCode = false;
+  let codeLines = [];
+
+  const closeList = () => {
+    if (listTag) {
+      html += `</${listTag}>`;
+      listTag = "";
+    }
+  };
+  const closeTable = () => {
+    if (inTable) {
+      html += "</tbody></table></div>";
+      inTable = false;
+    }
+  };
 
   const formatInline = (txt) =>
     txt
@@ -89,12 +104,28 @@ function renderMarkdown(md) {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i].trimEnd();
 
+    // Fenced code blocks (```python ... ```)
+    if (line.trim().startsWith("```")) {
+      closeTable();
+      closeList();
+      if (!inCode) {
+        inCode = true;
+        codeLines = [];
+      } else {
+        html += `<pre class="code-block"><code>${codeLines.join("\n")}</code></pre>`;
+        inCode = false;
+        codeLines = [];
+      }
+      continue;
+    }
+    if (inCode) {
+      codeLines.push(lines[i]);
+      continue;
+    }
+
     // Markdown table row
     if (line.trim().startsWith("|") && line.trim().endsWith("|")) {
-      if (inList) {
-        html += "</ul>";
-        inList = false;
-      }
+      closeList();
       const cells = line
         .trim()
         .slice(1, -1)
@@ -111,24 +142,29 @@ function renderMarkdown(md) {
       continue;
     }
 
-    if (inTable) {
-      html += "</tbody></table></div>";
-      inTable = false;
-    }
+    closeTable();
 
     if (/^\s*[-*]\s+/.test(line)) {
-      if (!inList) {
+      if (listTag !== "ul") {
+        closeList();
         html += "<ul>";
-        inList = true;
+        listTag = "ul";
       }
       html += `<li>${formatInline(line.replace(/^\s*[-*]\s+/, ""))}</li>`;
       continue;
     }
 
-    if (inList) {
-      html += "</ul>";
-      inList = false;
+    if (/^\s*\d+\.\s+/.test(line)) {
+      if (listTag !== "ol") {
+        closeList();
+        html += "<ol>";
+        listTag = "ol";
+      }
+      html += `<li>${formatInline(line.replace(/^\s*\d+\.\s+/, ""))}</li>`;
+      continue;
     }
+
+    closeList();
 
     if (line.startsWith("### ")) {
       html += `<h4>${formatInline(line.slice(4))}</h4>`;
@@ -144,8 +180,9 @@ function renderMarkdown(md) {
       html += `<p>${formatInline(line)}</p>`;
     }
   }
-  if (inTable) html += "</tbody></table></div>";
-  if (inList) html += "</ul>";
+  if (inCode) html += `<pre class="code-block"><code>${codeLines.join("\n")}</code></pre>`;
+  closeTable();
+  closeList();
   return html;
 }
 

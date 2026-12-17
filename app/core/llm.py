@@ -33,11 +33,11 @@ TOPIC_KB: list[tuple[list[str], str, list[str]]] = [
         (
             "### Teaching Breakdown: Backpropagation & Gradient Descent\n"
             "Think of a neural network adjusting weights like tuning dials on an audio mixer:\n"
-            "1. **Forward Pass:** Inputs flow layer-by-layer ($z = Wx + b$, $a = \\sigma(z)$) to compute loss $L$.\n"
-            "2. **Backward Pass (Chain Rule):** We measure how much each weight caused the error: "
-            "$\\frac{\\partial L}{\\partial W} = \\frac{\\partial L}{\\partial a} \\cdot \\frac{\\partial a}{\\partial z} \\cdot \\frac{\\partial z}{\\partial W}$.\n"
-            "3. **Gradient Descent Update:** Step opposite to the slope: $W \\leftarrow W - \\eta \\nabla_W L$ (Adam adapts $\\eta$ per parameter).\n\n"
-            "**Exam Tip (10 Marks):** Draw a 2-layer computational graph, write the delta error $\\delta^{(l)}$, and show vanishing-gradient mitigation using ReLU or residual connections."
+            "1. **Forward Pass:** Inputs flow layer-by-layer (`z = W·x + b`, `a = σ(z)`) to compute loss `L`.\n"
+            "2. **Backward Pass (Chain Rule):** Measure how much each weight caused the error: "
+            "`∂L/∂W = (∂L/∂a) · (∂a/∂z) · (∂z/∂W)`.\n"
+            "3. **Gradient Descent Update:** Step opposite to the slope: `W ← W - η·∇L` (Adam adapts `η` per parameter).\n\n"
+            "**Exam Tip (10 Marks):** Draw a 2-layer computational graph, write the delta error `δ^(l)`, and show vanishing-gradient mitigation using ReLU or residual connections."
         ),
         ["Explain CNN vs RNN simply", "Give me a 10-mark exam question on Backprop", "How does Adam optimizer work?"],
     ),
@@ -46,7 +46,7 @@ TOPIC_KB: list[tuple[list[str], str, list[str]]] = [
         (
             "### CNNs vs RNNs (With Intuition)\n"
             "- **CNNs (Spatial Masters):** Slide small learnable filters across images/grids to detect edges, textures, and objects with weight sharing and pooling.\n"
-            "- **RNNs / LSTMs (Temporal Masters):** Pass a hidden memory state $h_t$ from step $t-1$ to $t$ for text, speech, or time-series; LSTMs use forget/input/output gates to retain long context.\n\n"
+            "- **RNNs / LSTMs (Temporal Masters):** Pass a hidden memory state `h_t` from step `t-1` to `t` for text, speech, or time-series; LSTMs use forget/input/output gates to retain long context.\n\n"
             "**Modern Shift:** Transformers replace sequential recurrence with parallel **Self-Attention**!"
         ),
         ["Explain Transformer Self-Attention", "Suggest a CNN/LSTM mini-project", "Quiz me on Deep Learning"],
@@ -55,7 +55,7 @@ TOPIC_KB: list[tuple[list[str], str, list[str]]] = [
         ["transformer", "attention", "self-attention", "llm", "rag", "gpt"],
         (
             "### Transformers & RAG Explained Clearly\n"
-            "1. **Scaled Dot-Product Attention:** $\\text{Attention}(Q,K,V) = \\text{softmax}\\left(\\frac{QK^T}{\\sqrt{d_k}}\\right)V$ lets every token attend to every other token in parallel.\n"
+            "1. **Scaled Dot-Product Attention:** `Attention(Q,K,V) = softmax((Q·Kᵀ) / √d_k) · V` lets every token attend to every other token in parallel.\n"
             "2. **Why RAG Matters:** Instead of relying purely on LLM memory (which hallucinates), **Retrieval-Augmented Generation** retrieves verified passages first—just like E.V.A does with your VVCE Handbook!\n\n"
             "**Resource Tip:** Read *Attention Is All You Need* (1706.03762) and *RAG* (2005.11401) in the **Research & Papers** tab."
         ),
@@ -316,22 +316,57 @@ def generate_labelled_fallback(
             ["Explain with a concrete example", "Give me exam/viva questions on this", "Check my timetable & attendance"],
         )
 
-    # Friendly conversational greetings
-    if any(q_low == g or q_low.startswith(g + " ") for g in ["hi", "hello", "hey", "good morning", "good evening", "how are you", "who are you"]):
+    # Friendly conversational greetings & capabilities overview
+    if any(q_low == g or q_low.startswith(g + " ") for g in ["hi", "hello", "hey", "good morning", "good evening", "how are you", "who are you"]) or any(w in q_low for w in ["what can you do", "what can you help", "how can you help"]):
         name = user.full_name.split()[0] if user else "there"
         greeting = (
             f"Hey **{name}**! I'm **E.V.A** — your campus companion, study **Teacher**, student-life **Friend**, and **Resource Person**.\n\n"
-            + (f"📌 **Quick check-in from your records:** {personal_ctx}\n\n" if personal_ctx else "")
-            + "Ask me anything — whether it's understanding a tough ML topic, planning for exams, checking attendance/fees, or prepping for your project viva!"
+            "- **Campus Records:** Check your attendance %, CIE marks, timetable, exam dates, and fee ledger.\n"
+            "- **Smart Study Plans:** Say *\"as internals are near get me a study plan\"* to build a schedule from your real scores.\n"
+            "- **Teacher & Coding Help:** Ask about ML/DL, Transformers, DBMS, Python code, OS, or viva prep.\n"
+            + (f"\n📌 **Quick check-in from your records:** {personal_ctx}" if personal_ctx else "")
         )
         return (
             FALLBACK_BANNER + greeting,
             active_persona,
-            ["Plan my study around my records", "Explain Transformers simply", "Tips for my project viva"],
+            ["Plan my study around my records", "Explain Transformers simply", "Write Python code for binary search"],
         )
 
-    # Personalized student-life check when asking for personal help/plan
-    if personal_ctx and any(w in q_low for w in ["my plan", "my records", "help me", "what should i do", "my study", "save my"]):
+    # Concrete Python coding patterns when offline/no LLM key is configured
+    if "binary search" in q_low:
+        code_ans = (
+            "### Binary Search in Python (`O(log n)` Time, `O(1)` Space)\n"
+            "Binary search repeatedly halves a sorted array until `target` is found:\n"
+            "```python\n"
+            "def binary_search(arr: list[int], target: int) -> int:\n"
+            "    left, right = 0, len(arr) - 1\n"
+            "    while left <= right:\n"
+            "        mid = left + (right - left) // 2\n"
+            "        if arr[mid] == target:\n"
+            "            return mid\n"
+            "        elif arr[mid] < target:\n"
+            "            left = mid + 1\n"
+            "        else:\n"
+            "            right = mid - 1\n"
+            "    return -1\n"
+            "```\n"
+            "**Key Rule:** The input list `arr` must be sorted beforehand."
+        )
+        return FALLBACK_BANNER + code_ans, active_persona, ["Explain BFS and DFS in Python", "What is time complexity?", "Give me a DSA study plan"]
+
+    if any(w in q_low for w in ["project idea", "final year", "ai project", "mini project", "suggest a good"]):
+        proj_ans = (
+            "### Top CSE (AI & ML) Final-Year & Mini Project Ideas\n"
+            "1. **E.V.A Campus Agent (Trust-Boundary RAG):** Role-based campus copilot combining FastAPI, PostgreSQL/Supabase, Hybrid BM25+TF-IDF RAG, and prompt-injection defense.\n"
+            "2. **Smart Medical Triage / Symptom Assistant:** Fine-tuned clinical NLP + Retrieval RAG citing verified medical guidelines with uncertainty warnings.\n"
+            "3. **Real-Time Traffic & Anomaly Vision System:** YOLOv8/OpenCV pipeline for helmet, lane, and emergency-vehicle priority detection.\n"
+            "4. **Code & Viva Evaluator Agent:** Static AST analyzer + LLM rubric grader generating instant viva questions for student repositories.\n\n"
+            "**Resource Tip:** Browse IEEE/Springer templates and arXiv papers directly in E.V.A's **Research & Papers** tab."
+        )
+        return FALLBACK_BANNER + proj_ans, "resource", ["Give me tips for my project viva", "Search arXiv for RAG papers", "Explain Transformers & RAG"]
+
+    # Personalized student-life check when specifically asking for personal plan/records
+    if personal_ctx and any(w in q_low for w in ["my plan", "my records", "my study", "save my", "around my records", "what should i study"]):
         advice = (
             f"### Your Personalized Student-Life Action Plan ({active_persona.title()} Mode)\n"
             f"**From your verified VVCE records:** {personal_ctx}\n\n"

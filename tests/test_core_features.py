@@ -215,11 +215,15 @@ def test_gemini_style_cs_questions_not_hijacked_and_gemini_api_path(client, auth
         "How is F1 score calculated in ML?",
         "Explain DBMS normalization 1NF 2NF 3NF",
         "Explain Python modules and packages",
+        "i feel stressed about exams",
+        "write python code for binary search",
     ]:
         r = client.post("/api/chat/ask", json={"query": q}, headers=headers)
         assert r.status_code == 200
         assert r.json()["route_taken"] == "llm_fallback", f"Unexpected route for {q}: {r.json()}"
         assert "AI-Generated" in r.json()["answer"]
+        if "binary search" in q:
+            assert "def binary_search" in r.json()["answer"]
 
     # Verify Gemini API client path when GEMINI_API_KEY is configured
     monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key")
