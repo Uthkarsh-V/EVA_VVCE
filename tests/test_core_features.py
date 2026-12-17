@@ -54,6 +54,18 @@ def test_scripted_tools_and_cited_rag_and_labelled_fallback(client, auth_header)
     assert r_res.json()["persona_used"] == "resource"
     assert "Viva" in r_res.json()["answer"]
 
+    # 3c. Personalized Internals Study Plan (handles natural wording & typos like 'interansl')
+    r_plan = client.post(
+        "/api/chat/ask",
+        json={"query": "as interansl are near get me study plan"},
+        headers=headers,
+    )
+    assert r_plan.status_code == 200
+    assert r_plan.json()["intent"] == "study_plan"
+    assert r_plan.json()["route_taken"] == "scripted_tool"
+    assert "BAI503" in r_plan.json()["answer"]
+    assert "4VV24CI172" in r_plan.json()["answer"]
+
     # 4. WhatsApp-style @eva mention prefix
     r_at = client.post(
         "/api/chat/ask",

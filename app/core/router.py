@@ -15,6 +15,7 @@ from app.core.tools import (
     tool_notices_lookup,
     tool_proactive_nudges,
     tool_staff_attendance_summary,
+    tool_study_plan,
     tool_syllabus_lookup,
     tool_timetable_lookup,
     tool_universal_study_guide,
@@ -151,6 +152,9 @@ def process_eva_query(db: Session, user: User, query: str, persona: str = "auto"
     elif pred.intent == "proactive_nudges":
         answer, structured_data = tool_proactive_nudges(db, ctx)
         follow_ups = ["Make a study plan from my records", "Show my pending fee dues"]
+    elif pred.intent == "study_plan":
+        answer, structured_data = tool_study_plan(db, ctx, normalized_query)
+        follow_ups = ["Open Universal Study Guides", "Check my upcoming exam schedule", "Help me focus without stress"]
     elif pred.intent == "achievements_lookup":
         answer, structured_data = tool_achievements_lookup(db, ctx)
         follow_ups = ["Give me a career & internship roadmap", "Tips for hackathon & viva pitch"]

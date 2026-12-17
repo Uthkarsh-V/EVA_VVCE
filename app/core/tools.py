@@ -325,6 +325,76 @@ def tool_universal_study_guide(db: Session, ctx: RBACContext, query: str) -> tup
     return "\n".join(lines), {"guides": [{"subject_code": g.subject_code, "status": g.status} for g in target]}
 
 
+def tool_study_plan(db: Session, ctx: RBACContext, _query: str) -> tuple[str, dict[str, Any]]:
+    """Build a personalized IA/Exam study plan from real SQL exams, CIE marks, attendance, and syllabus."""
+    exams = db.query(ExamSchedule).order_by(ExamSchedule.exam_date).all()
+    subjects = {s.code: s for s in db.query(Subject).all()}
+    target_usn = resolve_target_usn(ctx)
+
+    marks_map: dict[str, InternalMark] = {}
+    att_map: dict[str, AttendanceRecord] = {}
+    if target_usn:
+        for m in db.query(InternalMark).filter(InternalMark.student_usn == target_usn).all():
+            marks_map[m.subject_code] = m
+        for a in db.query(AttendanceRecord).filter(AttendanceRecord.student_usn == target_usn).all():
+            att_map[a.subject_code] = a
+
+    plan_rows = []
+    for ex in exams:
+        subj = subjects.get(ex.subject_code)
+        modules = json.loads(subj.syllabus_json or "[]") if subj else []
+        m = marks_map.get(ex.subject_code)
+        a = att_map.get(ex.subject_code)
+        cie = m.total_cie if m else None
+        att_pct = round((a.classes_attended / max(a.classes_total, 1)) * 100, 1) if a else None
+        syl_pct = round((subj.syllabus_hours_completed / max(subj.total_syllabus_hours, 1)) * 100, 1) if subj else 60.0
+
+        # Prioritize subjects with earlier exam, lower CIE, or lagging syllabus
+        urgency = 0
+        if cie is not None and cie < 40:
+            urgency += 2
+        if att_pct is not None and att_pct < 75:
+            urgency += 2
+        if syl_pct < 60:
+            urgency += 1
+        priority = "HIGH" if urgency >= 2 else ("MEDIUM" if urgency == 1 else "NORMAL")
+        hrs = "2.5 hrs/day" if priority == "HIGH" else ("1.5 hrs/day" if priority == "MEDIUM" else "1 hr/day")
+        focus_mods = ", ".join(modules[:3]) if modules else "Core Modules 1–3"
+        plan_rows.append({
+            "priority": priority,
+            "exam_type": ex.exam_type,
+            "exam_date": ex.exam_date,
+            "subject_code": ex.subject_code,
+            "subject_name": ex.subject_name,
+            "cie": cie,
+            "att_pct": att_pct,
+            "hours": hrs,
+            "focus": focus_mods,
+        })
+
+    header = f"**Personalized Internals (IA & SEE) Study Plan" + (f" for `{target_usn}`" if target_usn else "") + "**\n"
+    lines = [
+        header,
+        "Built live from your SQL exam schedule, CIE marks, attendance %, and syllabus progress:\n",
+        "| Priority | Exam Date | Subject | CIE (/50) | Att % | Daily Allocation | Focus Topics |",
+        "|---|---|---|---|---|---|---|",
+    ]
+    for p in plan_rows:
+        cie_str = f"{p['cie']}" if p["cie"] is not None else "—"
+        att_str = f"{p['att_pct']}%" if p["att_pct"] is not None else "—"
+        lines.append(
+            f"| **{p['priority']}** | {p['exam_date']} ({p['exam_type']}) | `{p['subject_code']}` {p['subject_name']} | "
+            f"{cie_str} | {att_str} | {p['hours']} | {p['focus']} |"
+        )
+    lines.append(
+        "\n### Daily Execution Formula (50-10 Pomodoro)\n"
+        "1. **Morning Block (High Priority First):** Spend 2×50-min deep blocks on `HIGH` priority subjects (derivations + past 10-mark questions).\n"
+        "2. **Afternoon Block:** Review **Universal Study Guides** (`BAI515A`, `BAI515B`) and practice Question Bank problems.\n"
+        "3. **Night Recap:** 20-minute active recall without notes + protect 7 hrs sleep before exam mornings."
+    )
+    return "\n".join(lines), {"usn": target_usn, "plan": plan_rows}
+
+
 def tool_staff_attendance_summary(db: Session) -> tuple[str, dict[str, Any]]:
     students = db.query(User).filter(User.role == "student").all()
     records = db.query(AttendanceRecord).all()

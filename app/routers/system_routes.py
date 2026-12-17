@@ -3,13 +3,14 @@
 from pathlib import Path
 from urllib.parse import urlparse
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
 from app.config import BASE_DIR, get_settings
+from app.core.router import process_eva_query
 from app.database import SessionLocal, get_db, init_db, normalize_db_url, reconfigure_database
 from app.models import AuditLog, DocumentChunk, Notice, Subject, User
 from app.security.auth import require_roles
@@ -22,6 +23,18 @@ class SupabaseConnectRequest(BaseModel):
     database_url: str = Field(..., min_length=12, max_length=500)
     supabase_url: str = ""
     supabase_anon_key: str = ""
+
+
+class BotpressConnectRequest(BaseModel):
+    bot_id: str = Field("", max_length=120)
+    webchat_url: str = Field("", max_length=500)
+    webhook_secret: str = Field("", max_length=120)
+
+
+class BotpressWebhookRequest(BaseModel):
+    username: str = Field(..., min_length=2, max_length=80)
+    query: str = Field(..., min_length=1, max_length=2000)
+    persona: str = Field("auto", pattern="^(auto|teacher|friend|resource)$")
 
 
 def _mask_db_url(raw_url: str) -> str:
@@ -172,3 +185,64 @@ def embed_widget_script(request: Request):
 }})();
 """
     return Response(content=js, media_type="application/javascript")
+
+
+@router.get("/api/system/botpress/public-config")
+def botpress_public_config():
+    """Return non-sensitive Botpress Webchat configuration for the frontend."""
+    s = get_settings()
+    return {
+        "enabled": bool(s.botpress_webchat_url.strip()),
+        "bot_id": s.botpress_bot_id,
+        "webchat_url": s.botpress_webchat_url,
+    }
+
+
+@router.post("/api/system/botpress/connect")
+def connect_botpress(
+    payload: BotpressConnectRequest,
+    _current_user: User = Depends(require_roles("staff", "management")),
+):
+    """Save Botpress Bot ID, Webchat URL, and optional Webhook Secret into .env."""
+    _write_env_values({
+        "BOTPRESS_BOT_ID": payload.bot_id.strip(),
+        "BOTPRESS_WEBCHAT_URL": payload.webchat_url.strip(),
+        "BOTPRESS_WEBHOOK_SECRET": payload.webhook_secret.strip(),
+    })
+    get_settings.cache_clear()
+    return {
+        "ok": True,
+        "enabled": bool(payload.webchat_url.strip()),
+        "bot_id": payload.bot_id.strip(),
+        "message": "Botpress integration updated.",
+    }
+
+
+@router.post("/api/botpress/webhook")
+def botpress_webhook_bridge(
+    payload: BotpressWebhookRequest,
+    x_botpress_secret: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    """
+    Botpress Cloud -> E.V.A Core Webhook Bridge.
+    Routes Botpress Execute Code / Webhook calls strictly through E.V.A's RBAC Gate.
+    """
+    s = get_settings()
+    if s.botpress_webhook_secret and x_botpress_secret != s.botpress_webhook_secret:
+        raise HTTPException(status_code=401, detail="Invalid X-Botpress-Secret header.")
+
+    user = db.query(User).filter(User.username == payload.username.strip()).first()
+    if not user:
+        raise HTTPException(status_code=404, detail=f"Unknown VVCE user '{payload.username}'.")
+
+    res = process_eva_query(db, user, payload.query, persona=payload.persona)
+    return {
+        "reply": res.answer,
+        "intent": res.intent,
+        "route_taken": res.route_taken,
+        "persona_used": res.persona_used,
+        "quick_replies": res.follow_ups,
+        "citations": [c.model_dump() for c in res.citations],
+        "rbac_blocked": res.rbac_blocked,
+    }

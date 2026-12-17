@@ -30,6 +30,7 @@ INTENT_ALLOWED_ROLES: dict[str, set[str]] = {
     "universal_study_guide": {"student", "staff", "management"},
     "achievements_lookup": {"student", "staff", "management"},
     "proactive_nudges": {"student", "parent"},
+    "study_plan": {"student", "staff", "management"},
     "arxiv_research": {"student", "staff", "management"},
     "doubt_fallback": {"student", "staff", "management"},
     # Staff-only intents

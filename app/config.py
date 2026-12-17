@@ -28,6 +28,10 @@ class Settings(BaseSettings):
     openai_api_key: str = ""
     openai_model: str = "gpt-4o-mini"
 
+    botpress_bot_id: str = ""
+    botpress_webchat_url: str = ""
+    botpress_webhook_secret: str = ""
+
     model_config = SettingsConfigDict(
         env_file=str(BASE_DIR / ".env"),
         env_file_encoding="utf-8",

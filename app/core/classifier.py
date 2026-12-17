@@ -89,6 +89,13 @@ INTENT_EXEMPLARS: dict[str, list[str]] = {
         "show my nudges and reminders",
         "what needs my attention this week",
     ],
+    "study_plan": [
+        "as internals are near get me study plan",
+        "create a personalized ia study schedule",
+        "revision plan for upcoming exams",
+        "how should i prepare for internal assessments",
+        "make a study timetable for my subjects",
+    ],
     "arxiv_research": [
         "search arxiv papers on transformers",
         "find research papers and ieee template",
@@ -154,6 +161,7 @@ DETERMINISTIC_RULES: list[tuple[str, list[str]]] = [
     ("arxiv_research", ["arxiv", "research paper", "ieee template", "acm template", "springer"]),
     ("parent_alerts", ["whatsapp alert", "parent alert", "kannada", "hindi", "quiet hours"]),
     ("proactive_nudges", ["nudge", "reminder", "urgent deadline"]),
+    ("study_plan", ["study plan", "revision plan", "exam plan", "prep plan", "study schedule", "internals are near", "interansl", "prepare for internals", "prepare for ia", "ia study"]),
     ("handbook_rag", ["handbook", "condonation", "malpractice", "library", "grading", "regulation", "policy", "dress code", "anti-ragging"]),
     ("exam_schedule", ["exam schedule", "exam timetable", "ia1 date", "ia-1", "ia2 date", "ia-2", "see exam", "hall ticket"]),
     ("timetable_lookup", ["timetable", "class schedule", "classes today", "lecture room", "period"]),

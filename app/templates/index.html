@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,600;1,500;1,600&family=JetBrains+Mono:wght@400;600&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/css/styles.css?v=20261217e" />
+  <link rel="stylesheet" href="/static/css/styles.css?v=20261217f" />
 </head>
 <body>
   <!-- 3D Starfield, Architectural Grid & Neural Constellation Layer -->
@@ -784,6 +784,25 @@
 
       <div class="sub-card mt-16">
         <div class="row-between">
+          <strong>🤖 Attach Botpress Cloud Bot</strong>
+          <span id="bp-status-badge" class="badge badge-rag">Built-in Agent</span>
+        </div>
+        <p class="muted-small mt-8">Connect a Botpress Cloud Webchat URL (optional) or point your Botpress Execute Code action to E.V.A's RBAC webhook.</p>
+        <form id="botpress-connect-form" class="form-stack mt-8">
+          <div class="row-gap">
+            <input type="text" id="bp-bot-id" placeholder="Botpress Bot ID (optional)" />
+            <input type="text" id="bp-webchat-url" placeholder="Botpress Shareable / Config Script URL (https://cdn.botpress.cloud/...)" />
+          </div>
+          <div class="row-gap">
+            <input type="password" id="bp-secret" placeholder="Webhook Secret (optional X-Botpress-Secret)" />
+            <button type="submit" class="btn btn-primary btn-sm">Save Botpress Config</button>
+          </div>
+        </form>
+        <pre id="botpress-webhook-snippet" class="code-block mt-8" style="max-height:110px;"></pre>
+      </div>
+
+      <div class="sub-card mt-16">
+        <div class="row-between">
           <strong>🌐 Attach E.V.A to Any External Website</strong>
           <button type="button" id="copy-embed-btn" class="btn btn-sm btn-secondary">Copy Tag</button>
         </div>
@@ -805,7 +824,7 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/js/cosmos.js?v=20261217e"></script>
-  <script src="/static/js/app.js?v=20261217e"></script>
+  <script src="/static/js/cosmos.js?v=20261217f"></script>
+  <script src="/static/js/app.js?v=20261217f"></script>
 </body>
 </html>
