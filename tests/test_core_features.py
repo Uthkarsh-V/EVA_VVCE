@@ -32,7 +32,27 @@ def test_scripted_tools_and_cited_rag_and_labelled_fallback(client, auth_header)
     body_llm = r_llm.json()
     assert body_llm["route_taken"] == "llm_fallback"
     assert body_llm["is_llm_fallback"] is True
-    assert "AI-Generated Fallback" in body_llm["answer"]
+    assert "AI-Generated" in body_llm["answer"]
+    assert len(body_llm["follow_ups"]) >= 2
+
+    # 3b. Teacher, Friend & Resource Person personas + Student-Life personalized context
+    r_friend = client.post(
+        "/api/chat/ask",
+        json={"query": "Help me make a study plan from my records", "persona": "friend"},
+        headers=headers,
+    )
+    assert r_friend.status_code == 200
+    assert r_friend.json()["persona_used"] == "friend"
+    assert "BAI503" in r_friend.json()["answer"]  # Uses student's real <80% attendance record
+
+    r_res = client.post(
+        "/api/chat/ask",
+        json={"query": "Give me tips for my project presentation and viva", "persona": "resource"},
+        headers=headers,
+    )
+    assert r_res.status_code == 200
+    assert r_res.json()["persona_used"] == "resource"
+    assert "Viva" in r_res.json()["answer"]
 
     # 4. WhatsApp-style @eva mention prefix
     r_at = client.post(

@@ -30,7 +30,7 @@ from app.security.rbac import (
 from app.services.analytics import get_management_analytics, generate_nba_naac_report
 
 
-def process_eva_query(db: Session, user: User, query: str) -> ChatResponse:
+def process_eva_query(db: Session, user: User, query: str, persona: str = "auto") -> ChatResponse:
     """
     Execute the complete E.V.A pipeline inside the Trust Boundary:
     1. Build RBAC context (resolve permitted retrieval namespaces).
@@ -113,15 +113,21 @@ def process_eva_query(db: Session, user: User, query: str) -> ChatResponse:
     citations: list[Citation] = []
     structured_data = None
     is_fallback = False
+    persona_used = persona
+    follow_ups: list[str] = []
 
     if pred.intent == "timetable_lookup":
         answer, structured_data = tool_timetable_lookup(db, user, normalized_query)
+        follow_ups = ["When is my next exam?", "What is my attendance percentage?", "Any urgent reminders?"]
     elif pred.intent == "exam_schedule":
         answer, structured_data = tool_exam_schedule(db, user, normalized_query)
+        follow_ups = ["Make a study plan for my exams", "Open Universal Study Guides", "Show my internal marks"]
     elif pred.intent == "attendance_lookup":
         answer, structured_data = tool_attendance_lookup(db, ctx, normalized_query)
+        follow_ups = ["What does the handbook say about condonation?", "Help me plan around my records", "Show my CIE marks"]
     elif pred.intent == "internal_marks":
         answer, structured_data = tool_internal_marks(db, ctx, normalized_query)
+        follow_ups = ["How can I improve my exam prep?", "Show my attendance percentage", "When is my next exam?"]
     elif pred.intent == "fee_dues":
         if user.role == "management":
             data = get_management_analytics(db)
@@ -132,30 +138,40 @@ def process_eva_query(db: Session, user: User, query: str) -> ChatResponse:
                 f"- Total Pending/Overdue: ₹{data['fees']['total_pending']:,.0f}"
             )
             structured_data = data["fees"]
+            follow_ups = ["Generate NBA accreditation report", "Show management analytics"]
         else:
             answer, structured_data = tool_fee_dues(db, ctx, normalized_query)
+            follow_ups = ["Any urgent deadlines for me?", "Show my timetable"]
     elif pred.intent == "notices_lookup":
         answer, structured_data = tool_notices_lookup(db, ctx, normalized_query)
+        follow_ups = ["Show my exam schedule", "Check my proactive nudges"]
     elif pred.intent == "syllabus_lookup":
         answer, structured_data = tool_syllabus_lookup(db, user, normalized_query)
+        follow_ups = ["Open Universal Study Guide", "Teach me Backpropagation step-by-step"]
     elif pred.intent == "proactive_nudges":
         answer, structured_data = tool_proactive_nudges(db, ctx)
+        follow_ups = ["Make a study plan from my records", "Show my pending fee dues"]
     elif pred.intent == "achievements_lookup":
         answer, structured_data = tool_achievements_lookup(db, ctx)
+        follow_ups = ["Give me a career & internship roadmap", "Tips for hackathon & viva pitch"]
     elif pred.intent == "universal_study_guide":
         answer, structured_data = tool_universal_study_guide(db, ctx, normalized_query)
+        follow_ups = ["Explain Transformer Self-Attention", "Quiz me on Machine Learning"]
     elif pred.intent == "staff_attendance_summary":
         answer, structured_data = tool_staff_attendance_summary(db)
+        follow_ups = ["What are faculty casual leave rules?", "Show latest campus notices"]
     elif pred.intent == "staff_draft_notice":
         answer = (
             "You can draft and immediately publish notices in the **Staff Studio → Notice & Lesson Plan Drafter** tab, "
             "or ask `/api/staff/notices/draft` with your topic and target namespace (`public` or `staff_private`)."
         )
+        follow_ups = ["Show class attendance summary", "What are faculty casual leave rules?"]
     elif pred.intent == "staff_survey_results":
         answer = (
             "Open **Staff Studio → Feedback & OBE Attainment** to inspect live conversational survey ratings "
             "and CO attainment percentages across your courses."
         )
+        follow_ups = ["Show class attendance summary"]
     elif pred.intent == "management_analytics":
         data = get_management_analytics(db)
         answer = (
@@ -166,10 +182,12 @@ def process_eva_query(db: Session, user: User, query: str) -> ChatResponse:
             f"- Open the **Management** tab for full charts, NBA/NAAC report export, and timetable generation."
         )
         structured_data = data
+        follow_ups = ["Generate NBA accreditation report", "What is the NBA Criterion 3 threshold?"]
     elif pred.intent == "management_accreditation":
         report = generate_nba_naac_report(db)
         answer = report["markdown_summary"]
         structured_data = report
+        follow_ups = ["Show management analytics"]
     elif pred.intent == "timetable_generate":
         answer = (
             "Open **Management / Staff → Timetable Generator** to run E.V.A's constraint-based clash-free scheduler "
@@ -185,6 +203,7 @@ def process_eva_query(db: Session, user: User, query: str) -> ChatResponse:
             "Open the **Research & Templates** tab to search arXiv papers, generate structured summaries, "
             "and download IEEE, ACM, or Springer LNCS paper templates."
         )
+        follow_ups = ["Explain Transformers & RAG", "Give me project viva tips"]
     elif pred.intent == "parent_alerts":
         answer = (
             "Open the **Parent WhatsApp Loop** tab to configure opt-in consent, quiet hours, daily caps, "
@@ -194,17 +213,25 @@ def process_eva_query(db: Session, user: User, query: str) -> ChatResponse:
         route_taken = "rag"
         citations = retrieve_with_rbac(db, normalized_query, ctx.allowed_doc_namespaces, top_k=3)
         answer = format_cited_rag_answer(normalized_query, citations)
+        follow_ups = ["What are the library borrowing rules?", "Explain CIE & SEE passing criteria"]
     else:
-        # First check if RBAC-filtered RAG has a strong policy hit before falling back to LLM
+        # First check if RBAC-filtered RAG has a strong policy hit before mentor/LLM fallback
         rag_hits = retrieve_with_rbac(db, normalized_query, ctx.allowed_doc_namespaces, top_k=2)
-        if rag_hits and rag_hits[0].score >= 0.35:
+        if rag_hits and rag_hits[0].score >= 0.42:
             route_taken = "rag"
             citations = rag_hits
             answer = format_cited_rag_answer(normalized_query, citations)
+            follow_ups = ["Tell me more from the handbook", "Check my attendance percentage"]
         else:
             route_taken = "llm_fallback"
             is_fallback = True
-            answer = generate_labelled_fallback(normalized_query, user.role)
+            answer, persona_used, follow_ups = generate_labelled_fallback(
+                normalized_query,
+                user.role,
+                persona=persona,
+                db=db,
+                user=user,
+            )
 
     # Step 6: Audit log + chat persistence
     log_audit_event(
@@ -216,7 +243,7 @@ def process_eva_query(db: Session, user: User, query: str) -> ChatResponse:
         intent=pred.intent,
         route_taken=route_taken,
         rbac_status="allowed",
-        detail=f"Method={pred.method} Conf={pred.confidence} Citations={len(citations)}",
+        detail=f"Method={pred.method} Persona={persona_used} Conf={pred.confidence} Citations={len(citations)}",
     )
     _save_chat(db, user, query, answer, pred.intent, route_taken, citations, is_fallback, False)
 
@@ -229,6 +256,8 @@ def process_eva_query(db: Session, user: User, query: str) -> ChatResponse:
         citations=citations,
         is_llm_fallback=is_fallback,
         rbac_blocked=False,
+        persona_used=persona_used,
+        follow_ups=follow_ups,
         structured_data=structured_data,
     )
 

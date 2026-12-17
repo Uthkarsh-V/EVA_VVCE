@@ -618,6 +618,32 @@ input:focus, select:focus, textarea:focus {
 }
 .copy-msg-btn:hover { color: var(--text); border-color: var(--accent); }
 
+.persona-bar, .eva-widget-persona-bar {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  padding-bottom: 10px; margin-bottom: 10px; border-bottom: 1px solid var(--border);
+}
+.eva-widget-persona-bar {
+  padding: 7px 12px; margin-bottom: 0; background: var(--surface-solid);
+}
+.persona-pill {
+  padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border);
+  background: var(--surface-2); color: var(--muted); font-size: 0.75rem; font-weight: 600;
+  cursor: pointer; font-family: inherit; transition: all 0.15s;
+}
+.persona-pill:hover { border-color: var(--accent); color: var(--text); }
+.persona-pill.active {
+  background: var(--accent-soft); color: var(--accent); border-color: var(--accent);
+}
+.followup-row {
+  display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px;
+}
+.followup-chip {
+  padding: 4px 10px; border-radius: 999px; border: 1px dashed rgba(34, 211, 238, 0.45);
+  background: rgba(34, 211, 238, 0.08); color: var(--accent); font-size: 0.74rem;
+  font-weight: 600; cursor: pointer; font-family: inherit; text-align: left;
+}
+.followup-chip:hover { background: var(--accent-soft); border-style: solid; }
+
 .badge { padding: 2px 8px; border-radius: 999px; font-weight: 700; font-size: 0.7rem; }
 .badge-tool { background: var(--success-soft); color: var(--success); }
 .badge-rag { background: var(--accent-soft); color: var(--accent); }

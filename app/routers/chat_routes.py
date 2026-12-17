@@ -21,7 +21,7 @@ def ask_eva(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    return process_eva_query(db, current_user, payload.query)
+    return process_eva_query(db, current_user, payload.query, persona=payload.persona)
 
 
 @router.get("/history")
