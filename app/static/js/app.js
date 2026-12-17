@@ -197,6 +197,7 @@ async function performLogin(username, password) {
     state.user = res.user;
     state.namespaces = res.allowed_namespaces;
     localStorage.setItem("eva_token", state.token);
+    if (window.evaCosmos) window.evaCosmos.warp(1.6);
     enterWorkspace();
   } catch (err) {
     errEl.textContent = err.message;
@@ -274,8 +275,24 @@ function closeMobileSidebar() {
   document.getElementById("sidebar-backdrop").classList.add("hidden");
 }
 
+const SCALE_BY_TAB = {
+  home: "SCALE 10⁰ • CAMPUS UNIVERSE",
+  chat: "SCALE 10⁻¹ • NEURAL ROUTER",
+  portal: "SCALE 10⁻² • ACADEMIC NODE",
+  surveys: "SCALE 10⁻³ • OBE FEEDBACK",
+  guides: "SCALE 10⁻⁴ • KNOWLEDGE MERGE",
+  achievements: "SCALE 10⁻⁵ • MERIT LEDGER",
+  staff: "SCALE 10⁻² • FACULTY STUDIO",
+  management: "SCALE 10⁺¹ • COHORT HORIZON",
+  parent: "SCALE 10⁻³ • PARENT LOOP",
+  research: "SCALE 10⁺² • ARXIV FRONTIER",
+};
+
 function switchTab(tabName) {
   closeMobileSidebar();
+  if (window.evaCosmos) window.evaCosmos.warp(0.65);
+  const scaleEl = document.getElementById("hud-scale-pill");
+  if (scaleEl) scaleEl.textContent = SCALE_BY_TAB[tabName] || "SCALE 10⁰";
   document.querySelectorAll(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.tab === tabName));
   document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${tabName}`));
 
@@ -1119,11 +1136,15 @@ async function openIntegrationsModal() {
 }
 
 document.addEventListener("DOMContentLoaded", async () => {
-  applyTheme(localStorage.getItem("eva_theme") || "light");
+  applyTheme(localStorage.getItem("eva_theme") || "dark");
   document.getElementById("theme-toggle-btn").addEventListener("click", () => {
     const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
     applyTheme(next);
   });
+  const audioBtn = document.getElementById("audio-toggle-btn");
+  if (audioBtn) {
+    audioBtn.addEventListener("click", () => window.evaCosmos && window.evaCosmos.toggleAudio());
+  }
 
   document.getElementById("open-sidebar-btn").addEventListener("click", () => {
     document.getElementById("sidebar").classList.add("open");

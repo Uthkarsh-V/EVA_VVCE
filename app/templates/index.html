@@ -3,25 +3,38 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>E.V.A — Educational Virtual Assistant | VVCE CSE (AI &amp; ML)</title>
+  <title>E.V.A — Cosmic Campus Intelligence | VVCE CSE (AI &amp; ML)</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,600;1,500;1,600&family=JetBrains+Mono:wght@400;600&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/static/css/styles.css" />
 </head>
 <body>
+  <!-- 3D Starfield & Neural Constellation Layer -->
+  <canvas id="cosmos-canvas" aria-hidden="true"></canvas>
+  <div id="cursor-aura" aria-hidden="true"></div>
+
   <!-- Login Screen -->
   <div id="login-screen" class="login-screen">
     <div class="login-wrapper">
       <div class="login-hero">
-        <div class="brand-badge">VVCE • Dept. of CSE (AI &amp; ML)</div>
-        <h1>Meet <span>E.V.A</span></h1>
-        <p class="hero-lead">Your role-safe campus assistant for timetables, attendance, CIE marks, fee dues, policy Q&amp;A, conversational feedback, and study guides.</p>
+        <div class="hud-kicker">VVCE • DEPT. OF CSE (AI &amp; ML) • 12.31°N 76.61°E</div>
+        <h1>From the <em>Campus Universe</em><br/>to a <span>Verified Fact.</span></h1>
+        <p class="hero-lead">An editorial-scientific intelligence core uniting timetables, CIE marks, fee ledgers, cited handbook RAG, and conversational surveys behind a retrieval-layer trust boundary.</p>
+
+        <!-- Kinetic Orbital Trust-Boundary Diagram -->
+        <div class="orbital-stage" aria-hidden="true">
+          <div class="orbit orbit-3"><span class="orbit-node">Parent</span></div>
+          <div class="orbit orbit-2"><span class="orbit-node">Faculty</span></div>
+          <div class="orbit orbit-1"><span class="orbit-node">Student</span></div>
+          <div class="orbit-core">E.V.A</div>
+        </div>
+
         <div class="hero-highlights">
-          <div class="highlight-pill">🛡️ Retrieval-Layer RBAC</div>
-          <div class="highlight-pill">📚 Cited Handbook Q&amp;A</div>
-          <div class="highlight-pill">🗣️ Guided Surveys</div>
-          <div class="highlight-pill">🌐 Multilingual Parent Alerts</div>
+          <div class="highlight-pill">🛡️ Namespace Gate</div>
+          <div class="highlight-pill">📚 Hybrid BM25 + Vector RAG</div>
+          <div class="highlight-pill">⭐ Guided OBE Surveys</div>
+          <div class="highlight-pill">🌐 EN / ಕನ್ನಡ / हिन्दी</div>
         </div>
       </div>
 
@@ -168,11 +181,13 @@
         </div>
         <div class="topbar-actions">
           <button id="cmd-open-btn" class="cmd-trigger" title="Quick Search & Actions (Ctrl + K)">
-            <span>🔍 Search or jump...</span>
+            <span>🔍 Search cosmos...</span>
             <kbd>Ctrl K</kbd>
           </button>
+          <span id="hud-scale-pill" class="hud-scale-pill" title="Macro-to-Micro Retrieval Scale">SCALE 10⁰</span>
           <button id="db-backend-badge" class="pill pill-success pill-btn" title="Connect Supabase Database or Embed in Website">● SQLite Active • ⚙️ DB</button>
-          <button id="theme-toggle-btn" class="icon-btn" title="Toggle Light / Dark theme">🌙</button>
+          <button id="audio-toggle-btn" class="icon-btn" title="Toggle Cosmic Ambient Sound">🔇</button>
+          <button id="theme-toggle-btn" class="icon-btn" title="Toggle Cosmic Dark / Observatory Light">☀️</button>
         </div>
       </header>
 
@@ -743,6 +758,7 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
+  <script src="/static/js/cosmos.js"></script>
   <script src="/static/js/app.js"></script>
 </body>
 </html>
