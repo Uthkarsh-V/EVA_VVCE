@@ -143,6 +143,14 @@ INTENT_EXEMPLARS: dict[str, list[str]] = {
         "what is the difference between cnn and rnn",
         "help me understand attention mechanism",
         "how does k means clustering work",
+        "how is f1 score precision recall calculated in ml",
+        "explain dbms normalization 1nf 2nf 3nf sql joins",
+        "explain python modules functions oop data structures",
+        "what is deadlock paging virtual memory in operating system",
+        "explain bias variance overfitting regularization",
+        "write python code for binary search graph bfs dfs",
+        "what is machine learning supervised vs unsupervised learning",
+        "hi hello who are you help me with college stress",
     ],
 }
 
@@ -157,19 +165,19 @@ DETERMINISTIC_RULES: list[tuple[str, list[str]]] = [
     ("timetable_generate", ["generate timetable", "clash-free timetable", "clash free timetable", "regenerate timetable"]),
     ("feedback_survey", ["feedback survey", "give feedback", "faculty feedback", "start survey", "ioncudos"]),
     ("universal_study_guide", ["universal study guide", "study guide", "question bank", "merged notes", "universal ppt"]),
-    ("achievements_lookup", ["achievement", "points", "award", "leaderboard", "volunteer points"]),
+    ("achievements_lookup", ["my achievement", "achievement points", "my points", "award", "leaderboard", "volunteer points"]),
     ("arxiv_research", ["arxiv", "research paper", "ieee template", "acm template", "springer"]),
     ("parent_alerts", ["whatsapp alert", "parent alert", "kannada", "hindi", "quiet hours"]),
     ("proactive_nudges", ["nudge", "reminder", "urgent deadline"]),
     ("study_plan", ["study plan", "revision plan", "exam plan", "prep plan", "study schedule", "internals are near", "interansl", "prepare for internals", "prepare for ia", "ia study"]),
-    ("handbook_rag", ["handbook", "condonation", "malpractice", "library", "grading", "regulation", "policy", "dress code", "anti-ragging"]),
+    ("handbook_rag", ["handbook", "condonation", "malpractice", "library", "grading policy", "vtu regulation", "college policy", "what does the policy", "dress code", "anti-ragging"]),
     ("exam_schedule", ["exam schedule", "exam timetable", "ia1 date", "ia-1", "ia2 date", "ia-2", "see exam", "hall ticket"]),
-    ("timetable_lookup", ["timetable", "class schedule", "classes today", "lecture room", "period"]),
+    ("timetable_lookup", ["timetable", "class schedule", "classes today", "lecture room", "class period", "which period"]),
     ("attendance_lookup", ["attendance", "classes attended", "shortage", "75%"]),
-    ("internal_marks", ["internal marks", "cie", "ia1", "ia2", "marks", "score"]),
+    ("internal_marks", ["internal marks", "cie marks", "cie score", "my marks", "ia1 marks", "ia2 marks", "child marks"]),
     ("fee_dues", ["fee", "fees", "tuition", "dues", "receipt", "due date"]),
     ("notices_lookup", ["notice", "notices", "announcement", "circular"]),
-    ("syllabus_lookup", ["syllabus", "modules", "course outcomes", "credits"]),
+    ("syllabus_lookup", ["syllabus", "course modules", "modules in ", "course outcomes", "subject credits"]),
 ]
 
 
@@ -203,7 +211,7 @@ class IntentClassifier:
         best_idx = int(np.argmax(sims))
         best_score = float(sims[best_idx])
 
-        if best_score >= 0.24:
+        if best_score >= 0.32:
             return IntentPrediction(
                 intent=self.labels[best_idx],
                 confidence=round(min(0.95, 0.5 + best_score * 0.5), 3),

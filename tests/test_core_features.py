@@ -206,3 +206,36 @@ def test_parent_loop_multilingual_and_quiet_hours(client, auth_header):
     assert sent.json()["status"] == "sent"
     assert sent.json()["language"] == "kn"
     assert "ಹಾಜರಾತಿ" in sent.json()["message_text"]
+
+
+def test_gemini_style_cs_questions_not_hijacked_and_gemini_api_path(client, auth_header, monkeypatch):
+    headers = auth_header("uthkarsh", "student123")
+
+    for q in [
+        "How is F1 score calculated in ML?",
+        "Explain DBMS normalization 1NF 2NF 3NF",
+        "Explain Python modules and packages",
+    ]:
+        r = client.post("/api/chat/ask", json={"query": q}, headers=headers)
+        assert r.status_code == 200
+        assert r.json()["route_taken"] == "llm_fallback", f"Unexpected route for {q}: {r.json()}"
+        assert "AI-Generated" in r.json()["answer"]
+
+    # Verify Gemini API client path when GEMINI_API_KEY is configured
+    monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key")
+    from app.config import get_settings
+
+    get_settings.cache_clear()
+
+    class _FakeResp:
+        status_code = 200
+
+        def json(self):
+            return {"candidates": [{"content": {"parts": [{"text": "Gemini-style explanation ready."}]}}]}
+
+    monkeypatch.setattr("app.core.llm.httpx.post", lambda *a, **kw: _FakeResp())
+    r_gem = client.post("/api/chat/ask", json={"query": "Explain quantum computing simply"}, headers=headers)
+    get_settings.cache_clear()
+    assert r_gem.status_code == 200
+    assert r_gem.json()["route_taken"] == "llm_fallback"
+    assert "Gemini-style explanation ready." in r_gem.json()["answer"]

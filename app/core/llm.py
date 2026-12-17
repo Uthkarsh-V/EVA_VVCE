@@ -6,8 +6,6 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.models import AttendanceRecord, ChatMessage, ExamSchedule, InternalMark, Subject, User
 
-settings = get_settings()
-
 FALLBACK_BANNER = "⚠️ **[AI-Generated Mentor Response — Not Official VVCE Policy/Record]**\n\n"
 
 PERSONA_PROMPTS: dict[str, str] = {
@@ -108,6 +106,56 @@ TOPIC_KB: list[tuple[list[str], str, list[str]]] = [
         ["Check my upcoming exam schedule", "Open Universal Study Guides", "Check my CIE marks"],
     ),
     (
+        ["bias", "variance", "overfitting", "underfitting", "regularization", "dropout", "eigen", "bayes", "probability", "f1", "precision", "recall"],
+        (
+            "### ML Evaluation, Bias-Variance & Regularization\n"
+            "- **Bias vs Variance:** High bias = underfitting (model too simple); high variance = overfitting (memorizes training noise).\n"
+            "- **Regularization:** L1 (Lasso) drives sparse weights (`+ λ|w|`), L2 (Ridge) shrinks large weights (`+ λw²`), and **Dropout** randomly zeroes activations during training.\n"
+            "- **Classification Metrics:** `Precision = TP/(TP+FP)`, `Recall = TP/(TP+FN)`, and **F1-Score** is their harmonic mean `2PR/(P+R)`—essential for imbalanced datasets!"
+        ),
+        ["Explain Backpropagation step-by-step", "Give me 5 viva questions on ML", "Explain Cross-Validation"],
+    ),
+    (
+        ["python", "data structure", "algorithm", "linked list", "tree", "graph", "dynamic programming", "binary search", "recursion", "oop", "complexity"],
+        (
+            "### Python & Data Structures Quick Reference\n"
+            "- **Time Complexity Cheat-Sheet:** HashMap/Dict lookup `O(1)`, Binary Search `O(log n)`, MergeSort/QuickSort avg `O(n log n)`, BFS/DFS `O(V + E)`.\n"
+            "- **Pythonic Essentials:** List comprehensions `[x*x for x in arr if x > 0]`, `collections.Counter` for frequency maps, `heapq` for priority queues, and generators (`yield`) for lazy memory-safe streams.\n"
+            "- **Dynamic Programming Tip:** Define `dp[i]` clearly, write the recurrence transition, and initialize base cases before coding."
+        ),
+        ["Give me a Python coding practice plan", "Explain Transformers & RAG", "How does E.V.A use Python & FastAPI?"],
+    ),
+    (
+        ["dbms", "sql", "normalization", "acid", "join", "bcnf", "database", "postgres", "supabase", "query"],
+        (
+            "### DBMS, SQL & Normalization Essentials\n"
+            "- **Normalization:** **1NF** (atomic cells) → **2NF** (no partial dependency) → **3NF** (no transitive dependency) → **BCNF** (every determinant is a candidate key).\n"
+            "- **ACID Properties:** **A**tomicity (all-or-nothing), **C**onsistency (constraints hold), **I**solation (concurrent transactions don't corrupt), **D**urability (committed data persists—e.g., Supabase PostgreSQL).\n"
+            "- **SQL Join Tip:** `INNER JOIN` keeps matches; `LEFT JOIN` preserves all left rows; always index foreign keys and frequent `WHERE` columns."
+        ),
+        ["How is E.V.A connected to Supabase PostgreSQL?", "Give me SQL viva questions", "Explain REST APIs & FastAPI"],
+    ),
+    (
+        ["os", "operating system", "deadlock", "scheduling", "paging", "virtual memory", "tcp", "udp", "http", "network", "osi", "dns"],
+        (
+            "### OS & Computer Networks Core Concepts\n"
+            "- **Deadlock (4 Coffman Conditions):** Mutual Exclusion, Hold & Wait, No Preemption, Circular Wait—preventing any one breaks deadlock.\n"
+            "- **Memory Management:** Paging splits logical memory into fixed pages mapped via page tables (TLB caches recent translations) to avoid external fragmentation.\n"
+            "- **Networks:** **TCP** guarantees ordered reliable delivery (3-way handshake); **UDP** is connectionless & low-latency; **HTTPS** secures HTTP over TLS."
+        ),
+        ["Explain HTTP status codes cleanly", "Give me OS & Networks viva tips", "Help me plan my study"],
+    ),
+    (
+        ["agile", "scrum", "sdlc", "software", "fastapi", "rest", "api", "git", "docker", "architecture"],
+        (
+            "### Software Engineering, FastAPI & Modern Architecture\n"
+            "- **Agile & Scrum (BAI501):** Iterative 2-week sprints, product backlog refinement, daily standups, sprint reviews, and retrospectives.\n"
+            "- **REST API Design:** Use clear resource nouns (`/api/chat/ask`), stateless JWT auth (`Authorization: Bearer <token>`), Pydantic validation, and proper HTTP status codes (`200`, `401`, `403`, `422`).\n"
+            "- **E.V.A Stack Example:** Python **FastAPI** + **SQLAlchemy** + **Supabase PostgreSQL** + **RBAC Trust Boundary** + **Hybrid BM25/TF-IDF RAG**."
+        ),
+        ["How does E.V.A agent pipeline work?", "Give me tips for my project viva", "Check my BAI501 syllabus"],
+    ),
+    (
         ["career", "internship", "placement", "resume", "github", "roadmap", "interview", "dsa", "job"],
         (
             "### CSE (AI & ML) Career & Internship Roadmap\n"
@@ -154,6 +202,59 @@ def build_student_life_context(db: Session, user: User) -> str:
     return " ".join(parts)
 
 
+def _call_gemini(api_key: str, model_name: str, system_prompt: str, history_msgs: list[dict], query: str) -> str | None:
+    if not api_key:
+        return None
+    contents = [
+        {"role": "model" if m["role"] == "assistant" else "user", "parts": [{"text": m["content"]}]}
+        for m in history_msgs
+    ]
+    contents.append({"role": "user", "parts": [{"text": query}]})
+    try:
+        resp = httpx.post(
+            f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent",
+            headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
+            json={
+                "systemInstruction": {"parts": [{"text": system_prompt}]},
+                "contents": contents,
+                "generationConfig": {"temperature": 0.5, "maxOutputTokens": 900},
+            },
+            timeout=15.0,
+        )
+        if resp.status_code == 200:
+            candidates = resp.json().get("candidates") or []
+            if candidates:
+                parts = candidates[0].get("content", {}).get("parts") or []
+                text = "".join(p.get("text", "") for p in parts).strip()
+                if text:
+                    return text
+    except Exception:
+        pass
+    return None
+
+
+def _call_openai_compat(api_url: str, api_key: str, model_name: str, system_prompt: str, history_msgs: list[dict], query: str) -> str | None:
+    if not api_key:
+        return None
+    try:
+        resp = httpx.post(
+            api_url,
+            headers={"Authorization": f"Bearer {api_key}"},
+            json={
+                "model": model_name,
+                "messages": [{"role": "system", "content": system_prompt}, *history_msgs, {"role": "user", "content": query}],
+                "temperature": 0.45,
+                "max_tokens": 750,
+            },
+            timeout=12.0,
+        )
+        if resp.status_code == 200:
+            return resp.json()["choices"][0]["message"]["content"].strip()
+    except Exception:
+        pass
+    return None
+
+
 def generate_labelled_fallback(
     query: str,
     role: str,
@@ -166,57 +267,54 @@ def generate_labelled_fallback(
     Teacher, Friend, or Resource Person. Always returns:
     (labelled_answer, resolved_persona, follow_up_suggestions)
     """
+    live_settings = get_settings()
     active_persona = resolve_auto_persona(query, persona)
     q_low = query.lower().strip()
     personal_ctx = build_student_life_context(db, user) if (db and user) else ""
 
-    # Recent chat turns for continuity when live LLM is configured
+    # Recent chat turns for continuity when live LLM (Gemini/Groq/OpenAI) is configured
     history_msgs = []
     if db and user:
         recent = (
             db.query(ChatMessage)
             .filter(ChatMessage.user_id == user.id, ChatMessage.rbac_blocked.is_(False))
             .order_by(ChatMessage.created_at.desc())
-            .limit(4)
+            .limit(6)
             .all()
         )
         for m in reversed(recent):
             history_msgs.append({"role": "user", "content": m.user_query})
-            history_msgs.append({"role": "assistant", "content": m.eva_response[:350]})
+            history_msgs.append({"role": "assistant", "content": m.eva_response[:500]})
 
     system_prompt = (
         PERSONA_PROMPTS[active_persona]
+        + " Format answers clearly like Google Gemini using concise headings, bullet points, code blocks, or step-by-step reasoning."
         + f" User tier: {role}. Never fabricate official VVCE dates, fees, or marks."
         + (f" Verified personal student context: {personal_ctx}" if personal_ctx else "")
     )
 
-    for api_url, api_key, model_name in [
-        ("https://api.groq.com/openai/v1/chat/completions", settings.groq_api_key, settings.groq_model),
-        ("https://api.openai.com/v1/chat/completions", settings.openai_api_key, settings.openai_model),
-    ]:
-        if not api_key:
-            continue
-        try:
-            resp = httpx.post(
-                api_url,
-                headers={"Authorization": f"Bearer {api_key}"},
-                json={
-                    "model": model_name,
-                    "messages": [{"role": "system", "content": system_prompt}, *history_msgs, {"role": "user", "content": query}],
-                    "temperature": 0.45,
-                    "max_tokens": 550,
-                },
-                timeout=12.0,
-            )
-            if resp.status_code == 200:
-                text = resp.json()["choices"][0]["message"]["content"].strip()
-                return (
-                    FALLBACK_BANNER + text,
-                    active_persona,
-                    ["Explain with a concrete example", "Check my timetable & attendance", "Quiz me on this topic"],
-                )
-        except Exception:
-            pass
+    llm_text = _call_gemini(
+        live_settings.gemini_api_key,
+        live_settings.gemini_model,
+        system_prompt,
+        history_msgs,
+        query,
+    )
+    if not llm_text:
+        for api_url, api_key, model_name in [
+            ("https://api.groq.com/openai/v1/chat/completions", live_settings.groq_api_key, live_settings.groq_model),
+            ("https://api.openai.com/v1/chat/completions", live_settings.openai_api_key, live_settings.openai_model),
+        ]:
+            llm_text = _call_openai_compat(api_url, api_key, model_name, system_prompt, history_msgs, query)
+            if llm_text:
+                break
+
+    if llm_text:
+        return (
+            FALLBACK_BANNER + llm_text,
+            active_persona,
+            ["Explain with a concrete example", "Give me exam/viva questions on this", "Check my timetable & attendance"],
+        )
 
     # Friendly conversational greetings
     if any(q_low == g or q_low.startswith(g + " ") for g in ["hi", "hello", "hey", "good morning", "good evening", "how are you", "who are you"]):
@@ -262,11 +360,12 @@ def generate_labelled_fallback(
 
     generic = (
         f"{persona_header}\n"
-        f"Here is how to approach **\"{query}\"**:\n"
-        "- **Core Idea:** Break it into the main definition, key variables/rules, and one concrete example from your coursework.\n"
-        "- **Next Practical Step:** Cross-check related VVCE syllabus modules in **Academics & Fees** or search research papers in **Research & Papers**.\n"
-        + (f"- **Your Current Campus Snapshot:** {personal_ctx}\n" if personal_ctx else "")
-        + "\n*(Tip: Add a `GROQ_API_KEY` or `OPENAI_API_KEY` in `.env` anytime for open-ended generative dialogue across any topic!)*"
+        f"Here is a structured study & problem-solving guide for **\"{query}\"**:\n"
+        "1. **First Principles:** Identify the core definition, inputs/outputs, and edge cases before memorizing formulas.\n"
+        "2. **Real-World / AIML Link:** Connect this concept to your Sem-5 VVCE coursework (`BAI501`–`BAI515A`) or your E.V.A project architecture.\n"
+        "3. **Self-Check (Exam Style):** Write a 3-line summary and one labelled diagram/example from memory.\n"
+        + (f"\n📌 **Your Current Campus Snapshot:** {personal_ctx}\n" if personal_ctx else "")
+        + "\n*(Note: Live open-ended generation uses Google Gemini when `GEMINI_API_KEY` is added to Render / `.env`.)*"
     )
     return (
         FALLBACK_BANNER + generic,

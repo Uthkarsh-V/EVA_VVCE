@@ -27,6 +27,8 @@ class Settings(BaseSettings):
     groq_model: str = "llama-3.3-70b-versatile"
     openai_api_key: str = ""
     openai_model: str = "gpt-4o-mini"
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-2.5-flash"
 
     botpress_bot_id: str = ""
     botpress_webchat_url: str = ""
