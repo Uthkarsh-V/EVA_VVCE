@@ -1,0 +1,719 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>E.V.A — Educational Virtual Assistant | VVCE CSE (AI &amp; ML)</title>
+  <link rel="stylesheet" href="/static/css/styles.css" />
+</head>
+<body>
+  <!-- Login Screen -->
+  <div id="login-screen" class="login-screen">
+    <div class="login-wrapper">
+      <div class="login-hero">
+        <div class="brand-badge">VVCE • Dept. of CSE (AI &amp; ML)</div>
+        <h1>Meet <span>E.V.A</span></h1>
+        <p class="hero-lead">Your role-safe campus assistant for timetables, attendance, CIE marks, fee dues, policy Q&amp;A, conversational feedback, and study guides.</p>
+        <div class="hero-highlights">
+          <div class="highlight-pill">🛡️ Retrieval-Layer RBAC</div>
+          <div class="highlight-pill">📚 Cited Handbook Q&amp;A</div>
+          <div class="highlight-pill">🗣️ Guided Surveys</div>
+          <div class="highlight-pill">🌐 Multilingual Parent Alerts</div>
+        </div>
+      </div>
+
+      <div class="login-card">
+        <div class="auth-mode-tabs">
+          <button type="button" class="auth-tab active" data-auth-mode="login">Sign In</button>
+          <button type="button" class="auth-tab" data-auth-mode="register">Create Account</button>
+        </div>
+
+        <div id="auth-login-pane">
+          <h2>Welcome back</h2>
+          <p class="subtitle">Sign in as a <strong>Student</strong> or <strong>Faculty</strong> member.</p>
+
+          <div class="demo-section" style="margin-top:0;border-top:none;padding-top:0;margin-bottom:16px;">
+            <div class="demo-title">One-Click Quick Login (Student &amp; Faculty)</div>
+            <div id="demo-accounts-list" class="two-user-grid"></div>
+          </div>
+
+          <form id="login-form" class="login-form">
+            <div class="field">
+              <label for="login-username">Username</label>
+              <input type="text" id="login-username" placeholder="e.g. uthkarsh or prof_seema" required />
+            </div>
+            <div class="field">
+              <label for="login-password">Password</label>
+              <input type="password" id="login-password" placeholder="Enter your password" required />
+            </div>
+            <button type="submit" class="btn btn-primary btn-full btn-lg">Sign In</button>
+            <p id="login-error" class="error-text hidden"></p>
+          </form>
+
+          <details class="mt-12 other-roles-details">
+            <summary class="muted-small" style="cursor:pointer;">Other Campus Portals (Management / Parent)</summary>
+            <div id="other-accounts-list" class="demo-grid mt-8"></div>
+          </details>
+        </div>
+
+        <div id="auth-register-pane" class="hidden">
+          <h2>Create Account</h2>
+          <p class="subtitle">Choose your role: <strong>Student</strong> or <strong>Faculty</strong>.</p>
+
+          <form id="register-form" class="login-form">
+            <div class="role-selector">
+              <button type="button" class="role-choice active" data-reg-type="student">🎓 Student</button>
+              <button type="button" class="role-choice" data-reg-type="faculty">👩‍🏫 Faculty</button>
+            </div>
+            <div class="field">
+              <label for="reg-fullname">Full Name</label>
+              <input type="text" id="reg-fullname" placeholder="e.g. Ananya Sharma" required />
+            </div>
+            <div class="row-gap">
+              <div class="field-flex">
+                <label for="reg-username">Username</label>
+                <input type="text" id="reg-username" placeholder="e.g. ananya_s" required />
+              </div>
+              <div class="field-flex">
+                <label for="reg-email">VVCE Email</label>
+                <input type="email" id="reg-email" placeholder="name@vvce.ac.in" required />
+              </div>
+            </div>
+            <div id="reg-student-fields" class="row-gap">
+              <div class="field-flex">
+                <label for="reg-usn">Student USN</label>
+                <input type="text" id="reg-usn" placeholder="e.g. 4VV24CI099" />
+              </div>
+              <div class="field-flex">
+                <label for="reg-section">Section</label>
+                <select id="reg-section">
+                  <option value="A">Section A</option>
+                  <option value="B">Section B</option>
+                  <option value="C">Section C</option>
+                </select>
+              </div>
+            </div>
+            <div class="field">
+              <label for="reg-password">Password (min 6 chars)</label>
+              <input type="password" id="reg-password" minlength="6" placeholder="Create password" required />
+            </div>
+            <button type="submit" class="btn btn-primary btn-full btn-lg">Create Account &amp; Enter</button>
+            <p id="register-error" class="error-text hidden"></p>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Workspace -->
+  <div id="app-shell" class="app-shell hidden">
+    <div id="sidebar-backdrop" class="sidebar-backdrop hidden"></div>
+
+    <aside id="sidebar" class="sidebar">
+      <div class="sidebar-header">
+        <div class="logo-row">
+          <div class="logo-orb">E</div>
+          <div>
+            <div class="logo-title">E.V.A Campus</div>
+            <div class="logo-sub">VVCE CSE (AI &amp; ML)</div>
+          </div>
+        </div>
+        <button id="close-sidebar-btn" class="icon-btn mobile-only" aria-label="Close menu">✕</button>
+      </div>
+
+      <div class="user-card">
+        <div class="user-avatar" id="nav-user-avatar">U</div>
+        <div class="user-info">
+          <div class="user-name" id="nav-user-name">—</div>
+          <div class="user-meta">
+            <span class="role-pill" id="nav-user-role">—</span>
+            <span id="nav-user-id" class="muted-small">—</span>
+          </div>
+        </div>
+      </div>
+
+      <nav class="nav-menu" id="nav-menu">
+        <button class="nav-item active" data-tab="home"><span class="nav-ico">🏠</span> Overview</button>
+        <button class="nav-item" data-tab="chat"><span class="nav-ico">💬</span> Ask E.V.A</button>
+        <button class="nav-item" data-tab="portal" data-roles="student,staff,management,parent"><span class="nav-ico">🎓</span> Academics &amp; Fees</button>
+        <button class="nav-item" data-tab="surveys" data-roles="student,staff,management"><span class="nav-ico">⭐</span> Feedback Surveys</button>
+        <button class="nav-item" data-tab="guides" data-roles="student,staff,management"><span class="nav-ico">📚</span> Study Guides</button>
+        <button class="nav-item" data-tab="achievements" data-roles="student,staff,management"><span class="nav-ico">🏆</span> Achievements</button>
+        <button class="nav-item" data-tab="staff" data-roles="staff,management"><span class="nav-ico">👩‍🏫</span> Staff Studio</button>
+        <button class="nav-item" data-tab="management" data-roles="management,staff"><span class="nav-ico">📊</span> Management &amp; Timetable</button>
+        <button class="nav-item" data-tab="parent" data-roles="parent,staff,management"><span class="nav-ico">👪</span> Parent WhatsApp</button>
+        <button class="nav-item" data-tab="research" data-roles="student,staff,management"><span class="nav-ico">🔬</span> Research &amp; Papers</button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <details class="ns-details">
+          <summary>🛡️ Active Security Scope</summary>
+          <div id="nav-namespaces" class="ns-tags mt-8"></div>
+        </details>
+        <button id="switch-account-btn" class="btn btn-ghost btn-full mt-12">Switch Account / Logout</button>
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="open-sidebar-btn" class="icon-btn mobile-only" aria-label="Open menu">☰</button>
+          <div>
+            <h2 id="page-title">Overview</h2>
+            <p id="page-subtitle" class="muted-small">Everything you need for VVCE CSE (AI &amp; ML) in one place</p>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <button id="db-backend-badge" class="pill pill-success pill-btn" title="Connect Supabase Database or Embed in Website">● SQLite Active • ⚙️ DB</button>
+          <button id="theme-toggle-btn" class="icon-btn" title="Toggle Light / Dark theme">🌙</button>
+        </div>
+      </header>
+
+      <!-- TAB 0: FRIENDLY HOME OVERVIEW -->
+      <section id="tab-home" class="tab-panel active">
+        <div class="welcome-banner">
+          <div>
+            <h1 id="home-greeting">Welcome back!</h1>
+            <p id="home-subtitle" class="muted">Here is your live academic snapshot and shortcuts.</p>
+          </div>
+          <div class="row-gap">
+            <button class="btn btn-primary" data-jump="chat">💬 Ask E.V.A Assistant</button>
+            <button class="btn btn-secondary" data-jump="portal">📅 View Timetable</button>
+          </div>
+        </div>
+
+        <div id="home-kpis" class="kpi-grid mt-16"></div>
+
+        <div class="grid-2 mt-16">
+          <div class="card">
+            <div class="card-head">
+              <h3>🔔 Action Items &amp; Nudges</h3>
+              <span class="muted-small">Auto-checked from SQL</span>
+            </div>
+            <div id="home-nudges-list" class="stack-list"></div>
+          </div>
+          <div class="card">
+            <div class="card-head">
+              <h3>📢 Latest Authorized Notices</h3>
+              <button class="btn btn-link" data-jump="portal">See all →</button>
+            </div>
+            <div id="home-notices-list" class="stack-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 1: CHAT -->
+      <section id="tab-chat" class="tab-panel">
+        <div class="chat-layout">
+          <div class="chat-main card">
+            <div class="chat-toolbar">
+              <div class="quick-prompts" id="quick-prompts"></div>
+              <label class="toggle-chip" title="Show technical RBAC pipeline & intent trace">
+                <input type="checkbox" id="toggle-trace" />
+                <span>🔍 Inspector</span>
+              </label>
+            </div>
+            <div id="chat-messages" class="chat-messages"></div>
+            <form id="chat-form" class="chat-input-row">
+              <input type="text" id="chat-input" placeholder="Ask anything — timetable, marks, fee dues, handbook rules, or ML concepts..." required />
+              <button type="submit" class="btn btn-primary" id="chat-send-btn">Send</button>
+            </form>
+          </div>
+
+          <div class="chat-side" id="chat-side-panel">
+            <div class="card">
+              <h3>🔔 Proactive Reminders</h3>
+              <div id="nudges-list" class="stack-list"></div>
+            </div>
+            <div class="card" id="trace-card">
+              <h3>🛡️ Trust-Boundary Inspector</h3>
+              <div id="pipeline-trace" class="trace-box">
+                <div class="muted-small">Send a message to inspect RBAC namespace filtering, intent confidence, and routing path.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: ACADEMICS & FEES PORTAL -->
+      <section id="tab-portal" class="tab-panel">
+        <div class="portal-controls card">
+          <div class="row-between">
+            <div class="row-gap">
+              <label for="portal-section-select"><strong>Timetable Section:</strong></label>
+              <select id="portal-section-select" class="select-compact">
+                <option value="A">Section A</option>
+                <option value="B">Section B</option>
+                <option value="C">Section C</option>
+              </select>
+              <div class="day-pills" id="timetable-day-pills">
+                <button type="button" class="day-pill active" data-day="ALL">All Days</button>
+                <button type="button" class="day-pill" data-day="Mon">Mon</button>
+                <button type="button" class="day-pill" data-day="Tue">Tue</button>
+                <button type="button" class="day-pill" data-day="Wed">Wed</button>
+                <button type="button" class="day-pill" data-day="Thu">Thu</button>
+                <button type="button" class="day-pill" data-day="Fri">Fri</button>
+                <button type="button" class="day-pill" data-day="Sat">Sat</button>
+              </div>
+            </div>
+            <button id="refresh-portal-btn" class="btn btn-secondary">↻ Refresh</button>
+          </div>
+        </div>
+
+        <div class="card mt-16">
+          <h3>📅 Weekly Class Timetable</h3>
+          <div id="portal-timetable" class="table-wrap"></div>
+        </div>
+
+        <div class="grid-2 mt-16">
+          <div class="card">
+            <h3>📈 Attendance Tracker</h3>
+            <div id="portal-attendance" class="stack-list"></div>
+          </div>
+          <div class="card">
+            <h3>🧮 Internal Marks (CIE / 50)</h3>
+            <div id="portal-marks" class="table-wrap"></div>
+          </div>
+          <div class="card">
+            <h3>💳 Fee Dues &amp; Receipts</h3>
+            <div id="portal-fees" class="stack-list"></div>
+          </div>
+          <div class="card">
+            <h3>🗓️ Exam Schedule (IA &amp; SEE)</h3>
+            <div id="portal-exams" class="table-wrap"></div>
+          </div>
+        </div>
+
+        <div class="grid-2 mt-16">
+          <div class="card">
+            <h3>📢 Notices &amp; Circulars</h3>
+            <div id="portal-notices" class="stack-list"></div>
+          </div>
+          <div class="card">
+            <h3>📖 AIML Syllabus &amp; Completion</h3>
+            <div id="portal-syllabus" class="stack-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: CONVERSATIONAL SURVEYS -->
+      <section id="tab-surveys" class="tab-panel">
+        <div class="grid-2">
+          <div class="card" id="student-survey-card">
+            <h3>⭐ AI-Guided Faculty Feedback</h3>
+            <p class="muted-small mb-12">Quick 5-step conversational check-in (replaces static IonCUDOS forms).</p>
+            <div id="survey-subjects-list" class="stack-list"></div>
+
+            <div id="survey-chat-box" class="survey-chat hidden mt-16">
+              <div class="survey-progress">
+                <span id="survey-step-badge" class="pill">Step 1 of 5</span>
+                <span id="survey-subj-label" class="muted-small"></span>
+              </div>
+              <div id="survey-dialogue" class="survey-dialogue mt-8"></div>
+              <div id="survey-quick-ratings" class="quick-ratings mt-12">
+                <button type="button" class="rating-pill" data-val="5">🤩 5 • Excellent</button>
+                <button type="button" class="rating-pill" data-val="4">👍 4 • Good</button>
+                <button type="button" class="rating-pill" data-val="3">😐 3 • Average</button>
+                <button type="button" class="rating-pill" data-val="2">😕 2 • Needs Work</button>
+              </div>
+              <form id="survey-reply-form" class="chat-input-row mt-8">
+                <input type="text" id="survey-reply-input" placeholder="Click a rating above or type your response..." required />
+                <button type="submit" class="btn btn-primary">Send</button>
+              </form>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>📐 Course Outcome (OBE) Feedback Summary</h3>
+            <div id="survey-obe-summary" class="table-wrap">
+              <p class="muted-small">Aggregated survey scores are visible to Staff &amp; Management.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: UNIVERSAL STUDY GUIDES -->
+      <section id="tab-guides" class="tab-panel">
+        <div class="card">
+          <div class="row-between">
+            <div>
+              <h3>📚 Universal Study Guides (Sections A + B + C)</h3>
+              <p class="muted-small">Combined notes, slide deck, and question bank approved by the Senior-Most Professor.</p>
+            </div>
+            <div id="guide-staff-controls" class="row-gap hidden">
+              <select id="guide-merge-subject" class="select-compact">
+                <option value="BAI515A">BAI515A - Machine Learning</option>
+                <option value="BAI515B">BAI515B - Deep Learning &amp; NLP</option>
+              </select>
+              <button id="merge-guide-btn" class="btn btn-primary">Merge A+B+C Notes</button>
+            </div>
+          </div>
+          <div id="universal-guides-list" class="stack-list mt-16"></div>
+        </div>
+
+        <div class="card mt-16">
+          <h3>📂 Section-Wise Faculty Materials</h3>
+          <div id="section-materials-list" class="grid-3 mt-12"></div>
+        </div>
+      </section>
+
+      <!-- TAB 5: ACHIEVEMENTS -->
+      <section id="tab-achievements" class="tab-panel">
+        <div class="grid-2">
+          <div class="card" id="achievement-submit-card">
+            <h3>🏅 Log New Achievement</h3>
+            <form id="achievement-form" class="form-stack">
+              <input type="text" id="ach-title" placeholder="Title (e.g., Smart India Hackathon Finalist)" required />
+              <div class="row-gap">
+                <select id="ach-category">
+                  <option value="hackathon">Hackathon</option>
+                  <option value="research">Research Paper</option>
+                  <option value="academic">Academic Topper</option>
+                  <option value="volunteer">Best Volunteer / NSS</option>
+                  <option value="sports">Sports</option>
+                  <option value="cultural">Cultural</option>
+                </select>
+                <select id="ach-level">
+                  <option value="college">College (1.0x)</option>
+                  <option value="state">State (1.5x)</option>
+                  <option value="national">National (2.0x)</option>
+                  <option value="international">International (2.5x)</option>
+                </select>
+              </div>
+              <input type="text" id="ach-evidence" placeholder="Certificate / GitHub / DOI Link" required />
+              <textarea id="ach-desc" rows="3" placeholder="Describe your role and outcome..." required></textarea>
+              <button type="submit" class="btn btn-primary">Submit for Verification</button>
+            </form>
+          </div>
+          <div class="card">
+            <h3>🥇 Semester Awards Leaderboard</h3>
+            <div id="achievements-leaderboard" class="table-wrap"></div>
+          </div>
+        </div>
+
+        <div class="card mt-16">
+          <h3>📋 Achievement Entries &amp; Verification Status</h3>
+          <div id="achievements-entries" class="table-wrap"></div>
+        </div>
+      </section>
+
+      <!-- TAB 6: STAFF STUDIO -->
+      <section id="tab-staff" class="tab-panel">
+        <div class="grid-2">
+          <div class="card">
+            <h3>📝 Notice &amp; Circular Drafter</h3>
+            <form id="staff-notice-form" class="form-stack">
+              <input type="text" id="notice-topic" placeholder="Topic (e.g., AI Lab Internal Exam Schedule)" required />
+              <div class="row-gap">
+                <select id="notice-category">
+                  <option value="Academic">Academic</option>
+                  <option value="Examination">Examination</option>
+                  <option value="Placement">Placement</option>
+                  <option value="Faculty">Faculty</option>
+                </select>
+                <select id="notice-namespace">
+                  <option value="public">Public (Students &amp; Staff)</option>
+                  <option value="staff_private">Staff Only (Hidden from Students)</option>
+                </select>
+              </div>
+              <div class="row-gap">
+                <button type="button" id="draft-notice-btn" class="btn btn-secondary">✨ Generate Draft</button>
+                <button type="submit" class="btn btn-primary">Publish Notice</button>
+              </div>
+              <input type="text" id="notice-title" placeholder="Notice Title" />
+              <textarea id="notice-body" rows="4" placeholder="Notice Body"></textarea>
+            </form>
+          </div>
+
+          <div class="card">
+            <h3>📤 Upload Section Notes / PPT Summary</h3>
+            <form id="staff-material-form" class="form-stack">
+              <div class="row-gap">
+                <select id="mat-subject">
+                  <option value="BAI515A">BAI515A - Machine Learning</option>
+                  <option value="BAI515B">BAI515B - Deep Learning &amp; NLP</option>
+                  <option value="BAI501">BAI501 - SEPM</option>
+                </select>
+                <select id="mat-section">
+                  <option value="A">Section A</option>
+                  <option value="B">Section B</option>
+                  <option value="C">Section C</option>
+                </select>
+                <select id="mat-type">
+                  <option value="notes">Notes</option>
+                  <option value="ppt">PPT Summary</option>
+                </select>
+              </div>
+              <input type="text" id="mat-title" placeholder="Material Title" required />
+              <input type="text" id="mat-topics" placeholder="Topics (comma-separated, e.g., Transformers, LoRA)" />
+              <textarea id="mat-content" rows="4" placeholder="Paste lecture notes or slide bullet points..." required></textarea>
+              <button type="submit" class="btn btn-primary">Upload Material</button>
+            </form>
+          </div>
+
+          <div class="card">
+            <h3>✅ Update Student Attendance</h3>
+            <form id="staff-att-form" class="form-stack">
+              <div class="row-gap">
+                <input type="text" id="att-usn" value="4VV24CI172" placeholder="USN" required />
+                <input type="text" id="att-subj" value="BAI503" placeholder="Subject Code" required />
+              </div>
+              <div class="row-gap">
+                <input type="number" id="att-attended" value="20" min="0" placeholder="Attended" required />
+                <input type="number" id="att-total" value="25" min="1" placeholder="Total Classes" required />
+              </div>
+              <button type="submit" class="btn btn-primary">Save Attendance</button>
+            </form>
+          </div>
+
+          <div class="card">
+            <h3>📊 Update Student CIE Marks</h3>
+            <form id="staff-marks-form" class="form-stack">
+              <div class="row-gap">
+                <input type="text" id="mrk-usn" value="4VV24CI172" placeholder="USN" required />
+                <input type="text" id="mrk-subj" value="BAI503" placeholder="Subject Code" required />
+              </div>
+              <div class="row-gap">
+                <input type="number" id="mrk-ia1" value="16" min="0" max="20" step="0.5" placeholder="IA-1 (/20)" required />
+                <input type="number" id="mrk-ia2" value="17" min="0" max="20" step="0.5" placeholder="IA-2 (/20)" required />
+                <input type="number" id="mrk-asgn" value="9" min="0" max="10" step="0.5" placeholder="Asgn (/10)" required />
+              </div>
+              <button type="submit" class="btn btn-primary">Save CIE Marks</button>
+            </form>
+          </div>
+        </div>
+
+        <div class="card mt-16">
+          <h3>📄 Upload Policy / Handbook Document to E.V.A RAG</h3>
+          <p class="muted-small mb-12">Upload a `.docx`, `.txt`, or `.md` file (or paste text) — E.V.A chunks and indexes it strictly into the selected RBAC namespace.</p>
+          <form id="staff-doc-form" class="form-stack">
+            <div class="row-gap">
+              <input type="text" id="doc-title" placeholder="Document Title (e.g., VVCE Placement Policy 2026)" required />
+              <select id="doc-namespace" class="select-compact">
+                <option value="public">Public (All Tiers)</option>
+                <option value="student_shared">Student &amp; Faculty</option>
+                <option value="staff_private">Faculty / Staff Private</option>
+              </select>
+              <input type="text" id="doc-ref" placeholder="Ref Code (e.g. VVCE-PL-2026)" style="max-width:200px;" />
+            </div>
+            <input type="file" id="doc-file" accept=".docx,.txt,.md,.csv" />
+            <textarea id="doc-content" rows="3" placeholder="Or paste document clauses here (optional if uploading a file)..."></textarea>
+            <button type="submit" class="btn btn-primary">Index Document into RAG</button>
+          </form>
+        </div>
+
+        <div class="card mt-16">
+          <h3>👥 Class Attendance Overview</h3>
+          <div id="staff-att-summary" class="table-wrap"></div>
+        </div>
+      </section>
+
+      <!-- TAB 7: MANAGEMENT & TIMETABLE -->
+      <section id="tab-management" class="tab-panel">
+        <div class="card">
+          <h3>🗓️ Automated Clash-Free Timetable Generator</h3>
+          <p class="muted-small">Builds clash-free weekly schedules across Sections A, B, C while prioritizing lagging syllabus subjects and substituting leave faculty.</p>
+          <form id="tt-gen-form" class="row-gap mt-12">
+            <input type="text" id="tt-leave-faculty" placeholder="Faculty on leave (optional, e.g., Prof. Seema H R)" style="max-width:340px;" />
+            <label class="checkbox-inline"><input type="checkbox" id="tt-prioritize" checked /> Prioritize Lagging Syllabus</label>
+            <button type="submit" class="btn btn-primary">⚡ Generate Clash-Free Timetable</button>
+          </form>
+          <div id="tt-gen-result" class="mt-12"></div>
+        </div>
+
+        <div id="mgmt-only-section" class="mt-16">
+          <div class="kpi-grid" id="mgmt-kpis"></div>
+          <div class="grid-2 mt-16">
+            <div class="card">
+              <div class="row-between mb-12">
+                <h3>🏛️ NBA / NAAC Criterion 3 Report</h3>
+                <button id="download-nba-btn" class="btn btn-secondary btn-sm">⬇ Export Markdown</button>
+              </div>
+              <div id="mgmt-nba-table" class="table-wrap"></div>
+            </div>
+            <div class="card">
+              <h3>🛡️ Security &amp; RBAC Audit Log</h3>
+              <div id="mgmt-audit-table" class="table-wrap"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 8: PARENT WHATSAPP LOOP -->
+      <section id="tab-parent" class="tab-panel">
+        <div class="grid-2">
+          <div class="card">
+            <h3>📲 Consent &amp; Language Settings</h3>
+            <form id="parent-pref-form" class="form-stack">
+              <label class="checkbox-inline"><input type="checkbox" id="par-optin" checked /> Explicit WhatsApp Opt-In Consent</label>
+              <label>Preferred Alert Language</label>
+              <select id="par-lang">
+                <option value="en">English (EN)</option>
+                <option value="kn">ಕನ್ನಡ (Kannada)</option>
+                <option value="hi">हिन्दी (Hindi)</option>
+              </select>
+              <div class="row-gap">
+                <div class="field-flex">
+                  <label>Quiet Start (24h)</label>
+                  <input type="number" id="par-qstart" value="21" min="0" max="23" />
+                </div>
+                <div class="field-flex">
+                  <label>Quiet End (24h)</label>
+                  <input type="number" id="par-qend" value="7" min="0" max="23" />
+                </div>
+                <div class="field-flex">
+                  <label>Daily Limit</label>
+                  <input type="number" id="par-cap" value="3" min="1" max="10" />
+                </div>
+              </div>
+              <button type="submit" class="btn btn-primary" id="save-parent-pref-btn">Save Preferences</button>
+            </form>
+          </div>
+
+          <div class="card">
+            <h3>⚡ Simulate WhatsApp Alert</h3>
+            <form id="parent-alert-form" class="form-stack">
+              <div class="row-gap">
+                <input type="text" id="par-usn" value="4VV24CI172" placeholder="Student USN" required />
+                <select id="par-type">
+                  <option value="attendance">Attendance Alert</option>
+                  <option value="marks">CIE Marks Update</option>
+                  <option value="fee">Fee Deadline Reminder</option>
+                  <option value="exam">Exam Circular</option>
+                  <option value="remark">Teacher Remark</option>
+                </select>
+              </div>
+              <input type="text" id="par-remark" placeholder="Optional teacher remark..." />
+              <div class="row-gap">
+                <div class="field-flex">
+                  <label>Test Hour (0–23)</label>
+                  <input type="number" id="par-sim-hour" value="10" min="0" max="23" />
+                </div>
+                <button type="submit" class="btn btn-primary" style="margin-top:22px;">Send Test Alert</button>
+              </div>
+              <p class="muted-small">Tip: Set Test Hour = 22 to see Quiet Hours suppression in action.</p>
+            </form>
+          </div>
+        </div>
+
+        <div class="card mt-16">
+          <h3>💬 WhatsApp Gateway Preview &amp; Delivery Log</h3>
+          <div id="parent-alerts-log" class="wa-feed mt-12"></div>
+        </div>
+      </section>
+
+      <!-- TAB 9: RESEARCH & TEMPLATES -->
+      <section id="tab-research" class="tab-panel">
+        <div class="grid-2">
+          <div class="card">
+            <h3>🔬 arXiv Literature Search</h3>
+            <form id="arxiv-form" class="row-gap">
+              <input type="text" id="arxiv-query" value="retrieval augmented generation RBAC" placeholder="Search arXiv topics..." required />
+              <button type="submit" class="btn btn-primary">Search</button>
+            </form>
+            <div id="arxiv-results" class="stack-list mt-16"></div>
+          </div>
+
+          <div class="card">
+            <div class="row-between mb-12">
+              <h3>📄 Conference Paper Templates</h3>
+              <button class="btn btn-primary btn-sm" id="copy-tpl-btn">📋 Copy LaTeX</button>
+            </div>
+            <div class="day-pills mb-12">
+              <button type="button" class="day-pill active tpl-btn" data-tpl="ieee">IEEE</button>
+              <button type="button" class="day-pill tpl-btn" data-tpl="acm">ACM SIGCONF</button>
+              <button type="button" class="day-pill tpl-btn" data-tpl="springer_lncs">Springer LNCS</button>
+            </div>
+            <pre id="template-preview" class="code-block"></pre>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Floating Meta-AI-style E.V.A Orb & Agent Drawer -->
+  <div id="eva-agent-launcher" class="eva-launcher hidden">
+    <button id="eva-fab" class="eva-fab" title="Ask E.V.A Agent (Ctrl + /)" aria-label="Open E.V.A AI Agent">
+      <span class="eva-ring"></span>
+      <span class="eva-ring-core">E</span>
+    </button>
+    <span class="eva-fab-tooltip">Ask E.V.A</span>
+  </div>
+
+  <div id="eva-widget" class="eva-widget hidden" role="dialog" aria-label="E.V.A Floating AI Agent">
+    <div class="eva-widget-header">
+      <div class="eva-widget-brand">
+        <div class="eva-mini-orb"><span class="eva-ring"></span><span class="eva-ring-core">E</span></div>
+        <div>
+          <div class="eva-widget-title">E.V.A Agent <span class="eva-live-dot"></span></div>
+          <div class="eva-widget-sub" id="eva-widget-sub">Always-on Campus AI • RBAC Protected</div>
+        </div>
+      </div>
+      <div class="eva-widget-actions">
+        <button id="eva-widget-expand" class="icon-btn btn-sm" title="Open Full Chat">↗</button>
+        <button id="eva-widget-close" class="icon-btn btn-sm" title="Minimize">✕</button>
+      </div>
+    </div>
+
+    <div id="eva-widget-messages" class="eva-widget-messages"></div>
+
+    <div id="eva-widget-chips" class="eva-widget-chips"></div>
+
+    <form id="eva-widget-form" class="eva-widget-input-bar">
+      <button type="button" id="eva-voice-btn" class="eva-mic-btn" title="Voice input (if supported)">🎙️</button>
+      <input type="text" id="eva-widget-input" placeholder="Message @eva or ask anything..." autocomplete="off" required />
+      <button type="submit" class="eva-send-btn" title="Send">➤</button>
+    </form>
+  </div>
+
+  <!-- Integrations Modal: Connect Supabase DB & Embed in Website -->
+  <div id="integrations-modal" class="modal-overlay hidden" role="dialog" aria-label="Database and Website Integration">
+    <div class="modal-card">
+      <div class="row-between mb-12">
+        <div>
+          <h3>🔌 Attach Supabase Database &amp; Website Embed</h3>
+          <p class="muted-small">Connect your live Supabase PostgreSQL database or embed E.V.A on another site.</p>
+        </div>
+        <button id="close-integrations-btn" class="icon-btn btn-sm">✕</button>
+      </div>
+
+      <div id="db-status-box" class="sub-card mb-12">
+        <div class="muted-small">Checking database status...</div>
+      </div>
+
+      <div id="supabase-form-wrap">
+        <form id="supabase-connect-form" class="form-stack">
+          <label for="sb-db-uri">Supabase PostgreSQL URI (Session Pooler URI)</label>
+          <input type="text" id="sb-db-uri" placeholder="postgresql://postgres.<ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres" required />
+          <div class="row-gap">
+            <div class="field-flex">
+              <label for="sb-url">Supabase Project URL (Optional)</label>
+              <input type="text" id="sb-url" placeholder="https://xxxx.supabase.co" />
+            </div>
+            <div class="field-flex">
+              <label for="sb-anon">Supabase Anon Key (Optional)</label>
+              <input type="password" id="sb-anon" placeholder="eyJ..." />
+            </div>
+          </div>
+          <div class="row-gap">
+            <button type="button" id="test-supabase-btn" class="btn btn-secondary">Test Connection</button>
+            <button type="submit" class="btn btn-primary">Connect &amp; Seed Supabase</button>
+          </div>
+          <p id="supabase-msg" class="muted-small hidden"></p>
+        </form>
+      </div>
+
+      <div class="sub-card mt-16">
+        <div class="row-between">
+          <strong>🌐 Attach E.V.A to Any External Website</strong>
+          <button type="button" id="copy-embed-btn" class="btn btn-sm btn-secondary">Copy Tag</button>
+        </div>
+        <pre id="embed-snippet" class="code-block mt-8" style="max-height:90px;"></pre>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/static/js/app.js"></script>
+</body>
+</html>

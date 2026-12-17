@@ -1,0 +1,176 @@
+"""Feature & Service Tests: Scripted Tools, RAG Citations, Surveys, Timetable Gen, Study Guides, Parent Loop."""
+
+
+def test_scripted_tools_and_cited_rag_and_labelled_fallback(client, auth_header):
+    headers = auth_header("uthkarsh", "student123")
+
+    # 1. Scripted Tool (Timetable)
+    r_tt = client.post("/api/chat/ask", json={"query": "Show my timetable for Section A"}, headers=headers)
+    assert r_tt.status_code == 200
+    assert r_tt.json()["route_taken"] == "scripted_tool"
+    assert "BAI515A" in r_tt.json()["answer"]
+
+    # 2. Cited Hybrid RAG (Handbook)
+    r_rag = client.post(
+        "/api/chat/ask",
+        json={"query": "What does the VVCE handbook say about attendance condonation?"},
+        headers=headers,
+    )
+    assert r_rag.status_code == 200
+    body_rag = r_rag.json()
+    assert body_rag["route_taken"] == "rag"
+    assert len(body_rag["citations"]) >= 1
+    assert "85%" in body_rag["answer"]
+
+    # 3. Labelled LLM Fallback
+    r_llm = client.post(
+        "/api/chat/ask",
+        json={"query": "Explain backpropagation and gradient descent"},
+        headers=headers,
+    )
+    assert r_llm.status_code == 200
+    body_llm = r_llm.json()
+    assert body_llm["route_taken"] == "llm_fallback"
+    assert body_llm["is_llm_fallback"] is True
+    assert "AI-Generated Fallback" in body_llm["answer"]
+
+    # 4. WhatsApp-style @eva mention prefix
+    r_at = client.post(
+        "/api/chat/ask",
+        json={"query": "@eva what is my attendance percentage?"},
+        headers=headers,
+    )
+    assert r_at.status_code == 200
+    assert r_at.json()["intent"] == "attendance_lookup"
+    assert r_at.json()["route_taken"] == "scripted_tool"
+
+
+def test_staff_knowledge_doc_upload_respects_rbac_rag(client, auth_header):
+    staff_headers = auth_header("prof_seema", "staff123")
+    stu_headers = auth_header("uthkarsh", "student123")
+
+    # Upload a staff-private policy document dynamically
+    up = client.post(
+        "/api/staff/documents/upload",
+        data={
+            "title": "Faculty Appraisal Rubric 2026",
+            "doc_type": "staff_sop",
+            "namespace": "staff_private",
+            "source_ref": "VVCE-APPRAISAL",
+            "content_text": "Faculty appraisal requires minimum 2 Scopus publications and 85% feedback score for senior promotion.",
+        },
+        headers=staff_headers,
+    )
+    assert up.status_code == 200
+    assert up.json()["chunks_indexed"] >= 1
+
+    # Staff can retrieve it with citations
+    r_staff = client.post(
+        "/api/chat/ask",
+        json={"query": "What does the policy say about Scopus publications for faculty appraisal?"},
+        headers=staff_headers,
+    )
+    assert r_staff.status_code == 200
+    assert "Scopus" in r_staff.json()["answer"]
+
+    # Student CANNOT retrieve staff_private document via RAG
+    r_stu = client.post(
+        "/api/chat/ask",
+        json={"query": "What does the policy say about Scopus publications for faculty appraisal?"},
+        headers=stu_headers,
+    )
+    assert r_stu.status_code == 200
+    assert "Scopus" not in r_stu.json()["answer"]
+
+
+def test_conversational_feedback_survey_workflow(client, auth_header):
+    stu_headers = auth_header("uthkarsh", "student123")
+    staff_headers = auth_header("prof_seema", "staff123")
+
+    start = client.post("/api/surveys/start", json={"subject_code": "BAI501"}, headers=stu_headers)
+    assert start.status_code == 200
+    sid = start.json()["session_id"]
+
+    replies = ["5", "good", "4.5", "excellent", "Clear lectures and well-structured Scrum examples."]
+    last = None
+    for msg in replies:
+        r = client.post("/api/surveys/reply", json={"session_id": sid, "message": msg}, headers=stu_headers)
+        assert r.status_code == 200
+        last = r.json()
+
+    assert last["status"] == "completed"
+    assert last["overall_rating"] >= 4.0
+
+    obe = client.get("/api/surveys/obe-summary", headers=staff_headers)
+    assert obe.status_code == 200
+    bai501 = [c for c in obe.json()["courses"] if c["subject_code"] == "BAI501"][0]
+    assert bai501["responses_count"] >= 1
+
+
+def test_clash_free_timetable_generator_and_leave_handling(client, auth_header):
+    mgmt_headers = auth_header("hod_aiml", "mgmt123")
+    r = client.post(
+        "/api/management/timetable/generate",
+        json={"sections": ["A", "B", "C"], "leave_faculty": ["Prof. Seema H R"], "prioritize_lagging": True},
+        headers=mgmt_headers,
+    )
+    assert r.status_code == 200
+    data = r.json()
+    assert data["clash_count"] == 0
+    assert data["total_slots_created"] > 0
+    assert any("BAI515B" in s for s in data["lagging_subjects_prioritized"])
+
+
+def test_universal_study_guide_merger_and_senior_approval(client, auth_header):
+    stu_headers = auth_header("uthkarsh", "student123")
+    staff_headers = auth_header("prof_seema", "staff123")
+
+    # Merge BAI515B -> starts pending_review
+    gen = client.post("/api/academic/universal-guides/generate/BAI515B", headers=staff_headers)
+    assert gen.status_code == 200
+    gid = gen.json()["id"]
+    assert gen.json()["status"] == "pending_review"
+
+    # Student should NOT see pending guide yet
+    stu_guides_before = client.get("/api/academic/universal-guides", headers=stu_headers).json()["guides"]
+    assert all(g["subject_code"] != "BAI515B" for g in stu_guides_before)
+
+    # Senior Prof approves -> visible to student
+    app_res = client.post(f"/api/academic/universal-guides/{gid}/approve", headers=staff_headers)
+    assert app_res.status_code == 200
+    assert app_res.json()["status"] == "approved"
+
+    stu_guides_after = client.get("/api/academic/universal-guides", headers=stu_headers).json()["guides"]
+    assert any(g["subject_code"] == "BAI515B" for g in stu_guides_after)
+
+
+def test_parent_loop_multilingual_and_quiet_hours(client, auth_header):
+    parent_headers = auth_header("parent_uthkarsh", "parent123")
+
+    # Set Kannada, quiet hours 21-07, opt_in=True, daily_cap=4
+    upd = client.put(
+        "/api/parent/preferences",
+        json={"opt_in": True, "preferred_language": "kn", "quiet_start_hour": 21, "quiet_end_hour": 7, "daily_cap": 4},
+        headers=parent_headers,
+    )
+    assert upd.status_code == 200
+
+    # Simulate quiet hour (22:00) -> suppressed
+    quiet = client.post(
+        "/api/parent/alerts/trigger",
+        json={"student_usn": "4VV24CI172", "alert_type": "attendance", "simulate_hour": 22},
+        headers=parent_headers,
+    )
+    assert quiet.status_code == 200
+    assert quiet.json()["status"] == "suppressed_quiet_hours"
+
+    # Simulate daytime hour (11:00) -> sent in Kannada
+    sent = client.post(
+        "/api/parent/alerts/trigger",
+        json={"student_usn": "4VV24CI172", "alert_type": "attendance", "simulate_hour": 11},
+        headers=parent_headers,
+    )
+    assert sent.status_code == 200
+    assert sent.json()["status"] == "sent"
+    assert sent.json()["language"] == "kn"
+    assert "ಹಾಜರಾತಿ" in sent.json()["message_text"]

@@ -1,0 +1,146 @@
+"""End-to-end API tests: Achievements, Fees, Staff updates, Management Privacy, Research Templates."""
+
+
+def test_achievements_submission_verification_and_leaderboard(client, auth_header):
+    stu_headers = auth_header("uthkarsh", "student123")
+    staff_headers = auth_header("prof_seema", "staff123")
+
+    sub = client.post(
+        "/api/academic/achievements",
+        json={
+            "title": "National Kaggle AI Challenge Top 5%",
+            "category": "hackathon",
+            "level": "national",
+            "description": "Achieved top 5% rank building a tabular XGBoost + neural ensemble.",
+            "evidence_url": "https://kaggle.com/cert/4vv24ci172",
+        },
+        headers=stu_headers,
+    )
+    assert sub.status_code == 200
+    ach_id = sub.json()["id"]
+
+    ver = client.post(
+        f"/api/staff/achievements/{ach_id}/verify",
+        json={"decision": "verified"},
+        headers=staff_headers,
+    )
+    assert ver.status_code == 200
+    assert ver.json()["status"] == "verified"
+    assert ver.json()["points"] == 90  # 45 * 2.0 national multiplier
+
+
+def test_management_analytics_has_zero_individual_student_pii(client, auth_header):
+    mgmt_headers = auth_header("hod_aiml", "mgmt123")
+    r = client.get("/api/management/analytics", headers=mgmt_headers)
+    assert r.status_code == 200
+    body = r.json()
+    assert "4VV24CI172" not in str(body)
+    assert "Uthkarsh" not in str(body)
+    assert body["total_students"] >= 3
+
+    nba = client.get("/api/management/accreditation-report", headers=mgmt_headers)
+    assert nba.status_code == 200
+    assert len(nba.json()["obe_matrix"]) == 6
+
+
+def test_fee_payment_and_research_templates(client, auth_header):
+    stu_headers = auth_header("uthkarsh", "student123")
+    dash = client.get("/api/student/dashboard", headers=stu_headers).json()
+    unpaid = [f for f in dash["fees"]["fees"] if f["status"] != "paid"]
+    assert len(unpaid) >= 1
+
+    pay = client.post("/api/student/fees/pay", json={"fee_id": unpaid[0]["id"]}, headers=stu_headers)
+    assert pay.status_code == 200
+    assert pay.json()["receipt_no"].startswith("VVCE-RCPT-")
+
+    tpls = client.get("/api/academic/research/templates", headers=stu_headers)
+    assert tpls.status_code == 200
+    assert {"ieee", "acm", "springer_lncs"}.issubset(tpls.json()["templates"].keys())
+
+    health = client.get("/health")
+    assert health.status_code == 200
+    assert health.json()["status"] == "ok"
+
+
+def test_student_and_faculty_registration_and_demo_accounts(client):
+    demo = client.get("/api/auth/demo-accounts")
+    assert demo.status_code == 200
+    roles = [a["display_role"] for a in demo.json()["accounts"]]
+    assert roles == ["Student", "Faculty"]
+
+    # Register new Student
+    r_stu = client.post(
+        "/api/auth/register",
+        json={
+            "username": "new_student_test",
+            "email": "new.stu@vvce.ac.in",
+            "password": "password123",
+            "full_name": "New Student",
+            "account_type": "student",
+            "usn": "4VV24CI199",
+            "section": "B",
+        },
+    )
+    assert r_stu.status_code == 201
+    assert r_stu.json()["user"]["role"] == "student"
+    assert r_stu.json()["user"]["usn"] == "4VV24CI199"
+
+    # Register new Faculty
+    r_fac = client.post(
+        "/api/auth/register",
+        json={
+            "username": "new_faculty_test",
+            "email": "new.fac@vvce.ac.in",
+            "password": "password123",
+            "full_name": "Prof. New Faculty",
+            "account_type": "faculty",
+        },
+    )
+    assert r_fac.status_code == 201
+    assert r_fac.json()["user"]["role"] == "staff"
+
+    # Reject invalid/privileged role registration
+    r_bad = client.post(
+        "/api/auth/register",
+        json={
+            "username": "bad_mgmt",
+            "email": "bad@vvce.ac.in",
+            "password": "password123",
+            "full_name": "Bad Actor",
+            "account_type": "management",
+        },
+    )
+    assert r_bad.status_code == 422
+
+
+def test_system_supabase_rbac_and_embed_script(client, auth_header):
+    stu_headers = auth_header("uthkarsh", "student123")
+    fac_headers = auth_header("prof_seema", "staff123")
+
+    # Student cannot inspect or alter DB settings
+    assert client.get("/api/system/db-status", headers=stu_headers).status_code == 403
+    assert (
+        client.post(
+            "/api/system/supabase/test",
+            json={"database_url": "postgresql://user:pass@localhost:5432/db"},
+            headers=stu_headers,
+        ).status_code
+        == 403
+    )
+
+    # Faculty can inspect DB status & test invalid URI cleanly
+    st = client.get("/api/system/db-status", headers=fac_headers)
+    assert st.status_code == 200
+    assert st.json()["counts"]["subjects"] == 6
+
+    bad_uri = client.post(
+        "/api/system/supabase/test",
+        json={"database_url": "mysql://invalid-uri-format"},
+        headers=fac_headers,
+    )
+    assert bad_uri.status_code == 400
+
+    # Website embed script works
+    emb = client.get("/embed.js")
+    assert emb.status_code == 200
+    assert "E.V.A" in emb.text
