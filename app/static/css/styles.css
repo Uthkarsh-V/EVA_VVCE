@@ -62,7 +62,7 @@ code, pre, kbd, .hud-kicker, .hud-scale-pill {
 ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 999px; }
 ::-webkit-scrollbar-thumb:hover { background: var(--muted); }
 
-/* 3D Starfield & Cursor Bioluminescent Aura */
+/* 3D Starfield, Architectural Grid & Cursor Bioluminescent Aura */
 #cosmos-canvas {
   position: fixed;
   inset: 0;
@@ -70,6 +70,26 @@ code, pre, kbd, .hud-kicker, .hud-scale-pill {
   height: 100%;
   z-index: 0;
   pointer-events: none;
+  background:
+    radial-gradient(900px 520px at 12% 8%, rgba(56, 189, 248, 0.12), transparent 60%),
+    radial-gradient(820px 520px at 88% 85%, rgba(168, 85, 247, 0.12), transparent 60%),
+    radial-gradient(640px 420px at 55% 40%, rgba(37, 99, 235, 0.07), transparent 65%);
+}
+[data-theme="light"] #cosmos-canvas {
+  background:
+    radial-gradient(900px 520px at 12% 8%, rgba(37, 99, 235, 0.09), transparent 60%),
+    radial-gradient(820px 520px at 88% 85%, rgba(124, 58, 237, 0.08), transparent 60%);
+}
+#cosmos-grid {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(to right, rgba(148, 163, 184, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.045) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: radial-gradient(ellipse at center, rgba(0,0,0,0.9) 35%, transparent 90%);
 }
 #cursor-aura {
   position: fixed;
@@ -491,7 +511,49 @@ input:focus, select:focus, textarea:focus {
 }
 
 .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 16px; }
-.grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+.grid-visual { display: grid; grid-template-columns: 1.35fr 1fr; gap: 16px; }
+.grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
+
+.card-elevated {
+  border-top: 2px solid rgba(34, 211, 238, 0.45);
+  background: linear-gradient(180deg, rgba(18, 26, 52, 0.86), rgba(11, 16, 33, 0.78));
+}
+[data-theme="light"] .card-elevated {
+  background: linear-gradient(180deg, #ffffff, #f8fbff);
+  border-top: 2px solid var(--accent);
+}
+
+.head-with-ico { display: flex; align-items: center; gap: 9px; }
+.head-with-ico h3 { margin-bottom: 0; }
+.ico-badge {
+  width: 30px; height: 30px; border-radius: 9px;
+  background: var(--accent-soft); display: inline-flex; align-items: center; justify-content: center;
+  font-size: 0.92rem; flex-shrink: 0;
+}
+.ico-warn { background: var(--warn-soft); }
+.ico-blue { background: rgba(99, 102, 241, 0.16); }
+.ico-green { background: var(--success-soft); }
+
+.legend-inline { display: flex; align-items: center; gap: 8px; }
+.leg-dot { width: 9px; height: 9px; border-radius: 3px; display: inline-block; }
+.leg-cyan { background: var(--accent); }
+.leg-violet { background: var(--accent-violet); }
+
+.chart-stage { width: 100%; min-height: 220px; display: flex; align-items: center; justify-content: center; }
+.schedule-pill-row {
+  display: flex; justify-content: space-between; align-items: center; gap: 10px;
+  padding: 10px 12px; border-radius: 11px;
+  background: var(--surface-2); border: 1px solid var(--border);
+}
+.schedule-time {
+  font-family: 'JetBrains Mono', monospace; font-size: 0.76rem; font-weight: 600;
+  color: var(--accent); white-space: nowrap;
+}
+.trust-step {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  padding: 9px 11px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--border);
+  font-size: 0.83rem;
+}
 .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; }
 .kpi-card {
   background: var(--surface); backdrop-filter: blur(18px);
@@ -741,6 +803,6 @@ th { color: var(--muted); font-weight: 700; font-size: 0.74rem; text-transform: 
   .sidebar.open { left: 0; }
   .sidebar-backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55); z-index: 40; }
   .chat-layout { grid-template-columns: 1fr; }
-  .grid-2 { grid-template-columns: 1fr; }
+  .grid-2, .grid-visual { grid-template-columns: 1fr; }
   .hud-scale-pill { display: none; }
 }

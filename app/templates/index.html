@@ -10,8 +10,9 @@
   <link rel="stylesheet" href="/static/css/styles.css" />
 </head>
 <body>
-  <!-- 3D Starfield & Neural Constellation Layer -->
+  <!-- 3D Starfield, Architectural Grid & Neural Constellation Layer -->
   <canvas id="cosmos-canvas" aria-hidden="true"></canvas>
+  <div id="cosmos-grid" aria-hidden="true"></div>
   <div id="cursor-aura" aria-hidden="true"></div>
 
   <!-- Login Screen -->
@@ -191,35 +192,67 @@
         </div>
       </header>
 
-      <!-- TAB 0: FRIENDLY HOME OVERVIEW -->
+      <!-- TAB 0: EXECUTIVE OVERVIEW HUB -->
       <section id="tab-home" class="tab-panel active">
         <div class="welcome-banner">
           <div>
+            <div class="hud-kicker" style="margin-bottom:8px;">VVCE • DEPT. OF CSE (AI &amp; ML) • LIVE INTELLIGENCE HUB</div>
             <h1 id="home-greeting">Welcome back!</h1>
             <p id="home-subtitle" class="muted">Here is your live academic snapshot and shortcuts.</p>
           </div>
           <div class="row-gap">
             <button class="btn btn-primary" data-jump="chat">💬 Ask E.V.A Assistant</button>
-            <button class="btn btn-secondary" data-jump="portal">📅 View Timetable</button>
+            <button class="btn btn-secondary" data-jump="portal">📅 Full Timetable</button>
+            <button class="btn btn-secondary" data-jump="surveys">⭐ Feedback</button>
           </div>
         </div>
 
         <div id="home-kpis" class="kpi-grid mt-16"></div>
 
-        <div class="grid-2 mt-16">
+        <!-- Visual Data Row: Interactive SVG Chart + Today's Schedule -->
+        <div class="grid-visual mt-16">
+          <div class="card card-elevated">
+            <div class="card-head">
+              <div class="head-with-ico"><span class="ico-badge">📊</span><h3>Subject Performance &amp; Attendance Telemetry</h3></div>
+              <div class="legend-inline">
+                <span class="leg-dot leg-cyan"></span><span class="muted-small">Attendance %</span>
+                <span class="leg-dot leg-violet"></span><span class="muted-small">CIE Score %</span>
+              </div>
+            </div>
+            <div id="home-svg-chart" class="chart-stage"></div>
+          </div>
+
+          <div class="card card-elevated">
+            <div class="card-head">
+              <div class="head-with-ico"><span class="ico-badge">⏱️</span><h3 id="home-schedule-title">Today's Class Schedule</h3></div>
+              <button class="btn btn-link" data-jump="portal">Full Grid →</button>
+            </div>
+            <div id="home-today-schedule" class="stack-list"></div>
+          </div>
+        </div>
+
+        <!-- Bottom 3-Column Operations Row -->
+        <div class="grid-3 mt-16">
           <div class="card">
             <div class="card-head">
-              <h3>🔔 Action Items &amp; Nudges</h3>
-              <span class="muted-small">Auto-checked from SQL</span>
+              <div class="head-with-ico"><span class="ico-badge ico-warn">🔔</span><h3>Action Items &amp; Nudges</h3></div>
+              <span class="muted-small">Live SQL</span>
             </div>
             <div id="home-nudges-list" class="stack-list"></div>
           </div>
           <div class="card">
             <div class="card-head">
-              <h3>📢 Latest Authorized Notices</h3>
+              <div class="head-with-ico"><span class="ico-badge ico-blue">📢</span><h3>Latest Notices</h3></div>
               <button class="btn btn-link" data-jump="portal">See all →</button>
             </div>
             <div id="home-notices-list" class="stack-list"></div>
+          </div>
+          <div class="card">
+            <div class="card-head">
+              <div class="head-with-ico"><span class="ico-badge ico-green">🛡️</span><h3>E.V.A Core Architecture</h3></div>
+              <span class="badge badge-tool">ACTIVE</span>
+            </div>
+            <div id="home-trust-panel" class="stack-list"></div>
           </div>
         </div>
       </section>

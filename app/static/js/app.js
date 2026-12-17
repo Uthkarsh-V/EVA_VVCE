@@ -434,11 +434,14 @@ async function sendFloatingWidgetQuery(query) {
 async function loadHomeOverview() {
   const u = state.user;
   document.getElementById("home-greeting").textContent = `Welcome back, ${u.full_name.split(" ")[0]}!`;
-  document.getElementById("home-subtitle").textContent = `${u.department} • Role: ${u.role.toUpperCase()}${u.section ? ` • Section ${u.section}` : ""}`;
+  document.getElementById("home-subtitle").textContent = `${u.department} • Role: ${(u.role === "staff" ? "FACULTY" : u.role.toUpperCase())}${u.section ? ` • Section ${u.section}` : ""}`;
 
   const kpiBox = document.getElementById("home-kpis");
   const nudgesBox = document.getElementById("home-nudges-list");
   const noticesBox = document.getElementById("home-notices-list");
+  const chartBox = document.getElementById("home-svg-chart");
+  const schedBox = document.getElementById("home-today-schedule");
+  const trustBox = document.getElementById("home-trust-panel");
 
   try {
     const [dash, nudges] = await Promise.all([
@@ -454,16 +457,36 @@ async function loadHomeOverview() {
         <div class="kpi-card"><div class="kpi-label">Fee Collection</div><div class="kpi-val">${mgmt.fees.collection_rate_pct}%</div><div class="kpi-sub">₹${mgmt.fees.total_collected.toLocaleString()} collected</div></div>
         <div class="kpi-card"><div class="kpi-label">RBAC Blocks</div><div class="kpi-val">${mgmt.security_summary.blocked_rbac_or_injections}</div><div class="kpi-sub">Cross-tier attempts stopped</div></div>
       `;
+      renderOverviewDualChart(
+        chartBox,
+        (mgmt.subject_trends || []).map((t) => ({
+          code: t.subject_code,
+          name: t.subject_name,
+          valA: t.avg_attendance_pct,
+          valB: Math.round((t.avg_cie_50 / 50) * 100),
+        }))
+      );
     } else if (u.role === "staff") {
       const staff = await api("/api/staff/overview");
       kpiBox.innerHTML = `
         <div class="kpi-card"><div class="kpi-label">Students Monitored</div><div class="kpi-val">${staff.students.length}</div><div class="kpi-sub">Sections A, B &amp; C</div></div>
         <div class="kpi-card"><div class="kpi-label">AIML Subjects</div><div class="kpi-val">${staff.subjects.length}</div><div class="kpi-sub">Semester 5</div></div>
         <div class="kpi-card"><div class="kpi-label">Active Notices</div><div class="kpi-val">${(dash.notices.notices || []).length}</div><div class="kpi-sub">Public + Staff Private</div></div>
-        <div class="kpi-card"><div class="kpi-label">Senior Approval</div><div class="kpi-val">${u.is_senior_professor ? "Enabled" : "Standard"}</div><div class="kpi-sub">Universal Study Guides</div></div>
+        <div class="kpi-card"><div class="kpi-label">Senior Approval</div><div class="kpi-val">${u.is_senior_professor ? "Active" : "Standard"}</div><div class="kpi-sub">Universal Study Guides</div></div>
       `;
+      renderOverviewDualChart(
+        chartBox,
+        (staff.subjects || []).map((s) => ({
+          code: s.code,
+          name: s.name,
+          valA: Math.round((s.syllabus_completed / Math.max(s.syllabus_total, 1)) * 100),
+          valB: 85,
+        })),
+        "Syllabus %",
+        "Target %"
+      );
     } else {
-      const attPct = dash.attendance.overall_pct ?? "—";
+      const attPct = dash.attendance.overall_pct ?? 0;
       const due = dash.fees.total_due ?? 0;
       const nextExam = (dash.exams.exams || [])[0];
       const avgCie = (dash.marks.records || []).length
@@ -475,23 +498,57 @@ async function loadHomeOverview() {
       const ringColor = attNum >= 85 ? "var(--success)" : attNum >= 75 ? "var(--warn)" : "var(--danger)";
       kpiBox.innerHTML = `
         <div class="kpi-card kpi-ring-wrap">
-          <svg width="56" height="56" viewBox="0 0 56 56">
+          <svg width="58" height="58" viewBox="0 0 56 56">
             <circle cx="28" cy="28" r="22" fill="none" stroke="var(--border)" stroke-width="6"></circle>
             <circle cx="28" cy="28" r="22" fill="none" stroke="${ringColor}" stroke-width="6" stroke-linecap="round"
               stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${offset.toFixed(1)}" transform="rotate(-90 28 28)"></circle>
             <text x="28" y="32" text-anchor="middle" font-size="11" font-weight="800" fill="var(--text)">${attNum}%</text>
           </svg>
-          <div><div class="kpi-label">Overall Attendance</div><div class="kpi-sub">VTU Target ≥ 85%</div></div>
+          <div><div class="kpi-label">Attendance</div><div class="kpi-sub">VTU Target ≥ 85%</div></div>
         </div>
         <div class="kpi-card"><div class="kpi-label">Average CIE</div><div class="kpi-val">${avgCie}<span style="font-size:0.9rem;color:var(--muted)">/50</span></div><div class="kpi-sub">Across ${(dash.marks.records || []).length} subjects</div></div>
         <div class="kpi-card"><div class="kpi-label">Fee Balance</div><div class="kpi-val">₹${Number(due).toLocaleString()}</div><div class="kpi-sub">${due > 0 ? "Action needed" : "All cleared"}</div></div>
-        <div class="kpi-card"><div class="kpi-label">Next Exam</div><div class="kpi-val" style="font-size:1.2rem;">${nextExam ? nextExam.subject_code : "None"}</div><div class="kpi-sub">${nextExam ? `${nextExam.exam_type} on ${nextExam.exam_date}` : "No upcoming exams"}</div></div>
+        <div class="kpi-card"><div class="kpi-label">Next Exam</div><div class="kpi-val" style="font-size:1.25rem;">${nextExam ? nextExam.subject_code : "None"}</div><div class="kpi-sub">${nextExam ? `${nextExam.exam_type} • ${nextExam.exam_date}` : "No upcoming exams"}</div></div>
       `;
+
+      const marksByCode = {};
+      (dash.marks.records || []).forEach((m) => { marksByCode[m.subject_code] = m; });
+      renderOverviewDualChart(
+        chartBox,
+        (dash.attendance.records || []).map((r) => {
+          const m = marksByCode[r.subject_code];
+          return {
+            code: r.subject_code,
+            name: r.subject_name,
+            valA: r.percentage,
+            valB: m ? Math.round((m.total_cie / Math.max(m.max_cie, 1)) * 100) : 0,
+          };
+        })
+      );
     }
+
+    // Today's schedule (or Monday fallback if Sunday)
+    const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    const todayName = dayNames[new Date().getDay()];
+    const allSlots = dash.timetable.slots || [];
+    let todaySlots = allSlots.filter((s) => s.day === todayName);
+    const labelDay = todaySlots.length ? todayName : "Mon";
+    if (!todaySlots.length) todaySlots = allSlots.filter((s) => s.day === "Mon");
+    document.getElementById("home-schedule-title").textContent = `${labelDay === todayName ? "Today's" : "Monday"} Schedule (${labelDay})`;
+    schedBox.innerHTML = todaySlots.length
+      ? todaySlots.slice(0, 5).map((s) => `
+          <div class="schedule-pill-row">
+            <div>
+              <strong><code>${s.subject_code}</code> ${escapeHtml(s.subject_name)}</strong>
+              <div class="muted-small">${escapeHtml(s.faculty)} • ${escapeHtml(s.room)}</div>
+            </div>
+            <span class="schedule-time">${escapeHtml(s.time)}</span>
+          </div>`).join("")
+      : `<div class="muted-small">No classes scheduled.</div>`;
 
     nudgesBox.innerHTML = (nudges.nudges || []).length
       ? nudges.nudges
-          .slice(0, 4)
+          .slice(0, 3)
           .map((n) => `<div class="nudge-item nudge-${n.severity}"><strong>${escapeHtml(n.type.toUpperCase())}:</strong> ${escapeHtml(n.message)}</div>`)
           .join("")
       : `<div class="muted-small">All caught up! No urgent alerts right now.</div>`;
@@ -502,9 +559,60 @@ async function loadHomeOverview() {
         (n) => `<div class="sub-card"><strong>${n.pinned ? "📌 " : ""}${escapeHtml(n.title)}</strong><p class="muted-small mt-8">${escapeHtml(n.body)}</p></div>`
       )
       .join("");
+
+    trustBox.innerHTML = `
+      <div class="trust-step"><span>1. RBAC Gate</span><span class="badge badge-tool">${state.namespaces.length} Namespaces</span></div>
+      <div class="trust-step"><span>2. Intent Router</span><span class="badge badge-rag">SQL + Hybrid RAG</span></div>
+      <div class="trust-step"><span>3. Cited Contract</span><span class="badge badge-rag">Zero Hallucination</span></div>
+      <div class="trust-step"><span>4. Audit Ledger</span><span class="badge badge-tool">Immutable SQL</span></div>
+    `;
   } catch (err) {
     console.error(err);
   }
+}
+
+function renderOverviewDualChart(container, items, labelA = "Attendance %", labelB = "CIE %") {
+  if (!container) return;
+  if (!items || !items.length) {
+    container.innerHTML = `<div class="muted-small">No subject telemetry available yet.</div>`;
+    return;
+  }
+  const w = 560;
+  const h = 215;
+  const padL = 34;
+  const padB = 34;
+  const padT = 18;
+  const chartH = h - padB - padT;
+  const groupW = (w - padL - 16) / items.length;
+  const barW = Math.min(20, groupW * 0.32);
+
+  const gridLines = [0, 25, 50, 75, 100].map((val) => {
+    const y = padT + chartH - (val / 100) * chartH;
+    return `<line x1="${padL}" y1="${y}" x2="${w - 8}" y2="${y}" stroke="var(--border)" stroke-dasharray="3 3" />
+      <text x="${padL - 6}" y="${y + 4}" text-anchor="end" font-size="10" fill="var(--muted)">${val}</text>`;
+  }).join("");
+
+  const bars = items.map((it, idx) => {
+    const gx = padL + idx * groupW + groupW / 2;
+    const hA = Math.max(4, (Math.min(100, it.valA) / 100) * chartH);
+    const hB = Math.max(4, (Math.min(100, it.valB) / 100) * chartH);
+    const yA = padT + chartH - hA;
+    const yB = padT + chartH - hB;
+    return `<g>
+      <rect x="${gx - barW - 2}" y="${yA}" width="${barW}" height="${hA}" rx="4" fill="var(--accent)">
+        <title>${escapeHtml(it.code)} (${escapeHtml(it.name)}): ${labelA} = ${it.valA}%</title>
+      </rect>
+      <rect x="${gx + 2}" y="${yB}" width="${barW}" height="${hB}" rx="4" fill="var(--accent-violet)">
+        <title>${escapeHtml(it.code)} (${escapeHtml(it.name)}): ${labelB} = ${it.valB}%</title>
+      </rect>
+      <text x="${gx}" y="${h - 12}" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--text)">${escapeHtml(it.code)}</text>
+    </g>`;
+  }).join("");
+
+  container.innerHTML = `<svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto;max-height:230px;">
+    ${gridLines}
+    ${bars}
+  </svg>`;
 }
 
 function appendChatBubble(query, res) {
