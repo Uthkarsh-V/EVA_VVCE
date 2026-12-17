@@ -66,6 +66,7 @@ class ChatResponse(BaseModel):
     rbac_blocked: bool = False
     persona_used: str = "auto"
     follow_ups: list[str] = []
+    thinking: str = ""
     structured_data: Optional[dict[str, Any]] = None
 
 

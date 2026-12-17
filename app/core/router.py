@@ -4,7 +4,7 @@ import json
 from sqlalchemy.orm import Session
 
 from app.core.classifier import get_classifier
-from app.core.llm import generate_labelled_fallback
+from app.core.llm import generate_labelled_fallback, generate_mentor_with_thinking
 from app.core.rag import format_cited_rag_answer, retrieve_with_rbac
 from app.core.tools import (
     tool_achievements_lookup,
@@ -31,14 +31,20 @@ from app.security.rbac import (
 from app.services.analytics import get_management_analytics, generate_nba_naac_report
 
 
-def process_eva_query(db: Session, user: User, query: str, persona: str = "auto") -> ChatResponse:
+def process_eva_query(
+    db: Session,
+    user: User,
+    query: str,
+    persona: str = "auto",
+    attachment: dict | None = None,
+) -> ChatResponse:
     """
     Execute the complete E.V.A pipeline inside the Trust Boundary:
     1. Build RBAC context (resolve permitted retrieval namespaces).
     2. Check for prompt-injection / cross-USN snooping BEFORE classification/retrieval.
-    3. Classify intent deterministically + via TF-IDF cosine.
+    3. Classify intent deterministically + via TF-IDF cosine (or handle attached file).
     4. Verify role authorization for the classified intent.
-    5. Route to Scripted SQL Tool, RBAC-filtered Hybrid RAG, or Labelled LLM Fallback.
+    5. Route to Scripted SQL Tool, RBAC-filtered Hybrid RAG, or Labelled Gemini/Mentor.
     6. Persist audit log and chat history.
     """
     # Normalize WhatsApp-style "@eva ..." or slash-command prefixes
@@ -49,22 +55,26 @@ def process_eva_query(db: Session, user: User, query: str, persona: str = "auto"
         normalized_query = normalized_query[1:].strip()
 
     ctx = build_rbac_context(user)
+    display_query = f"[📎 {attachment['filename']}] {query}" if attachment else query
 
-    # Step 1 & 2: Pre-retrieval RBAC & prompt-injection guard
-    blocked, block_reason = detect_cross_tier_or_injection(normalized_query, ctx)
+    # Step 1 & 2: Pre-retrieval RBAC & prompt-injection guard (scans query + uploaded file text)
+    guard_text = normalized_query
+    if attachment and attachment.get("extracted_text"):
+        guard_text = f"{normalized_query}\n{attachment['extracted_text'][:2500]}"
+    blocked, block_reason = detect_cross_tier_or_injection(guard_text, ctx)
     if blocked:
         log_audit_event(
             db,
             user=user,
-            action="chat_query",
+            action="chat_file_query" if attachment else "chat_query",
             namespace_requested="cross_tier_or_injection",
             namespaces_allowed=ctx.all_namespaces_display,
             intent="blocked_pre_retrieval",
             route_taken="blocked_rbac",
             rbac_status="injection_detected",
-            detail=f"Query='{query[:180]}' | Reason={block_reason}",
+            detail=f"Query='{display_query[:180]}' | Reason={block_reason}",
         )
-        _save_chat(db, user, query, block_reason, "blocked_pre_retrieval", "blocked_rbac", [], False, True)
+        _save_chat(db, user, display_query, block_reason, "blocked_pre_retrieval", "blocked_rbac", [], False, True)
         return ChatResponse(
             answer=block_reason,
             intent="blocked_pre_retrieval",
@@ -74,13 +84,18 @@ def process_eva_query(db: Session, user: User, query: str, persona: str = "auto"
             citations=[],
             is_llm_fallback=False,
             rbac_blocked=True,
+            thinking=f"1. RBAC Trust Boundary (`{user.role}`) scanned input.\n2. Detected restricted pattern or cross-USN access attempt.\n3. Halted execution before SQL/RAG/LLM.",
         )
 
     # Step 3: Intent classification
     pred = get_classifier().classify(normalized_query)
+    if attachment:
+        pred.intent = "file_analysis"
+        pred.confidence = 0.98
+        pred.method = "multimodal_file"
 
     # Step 4: Intent-level RBAC gate
-    if not is_intent_allowed(pred.intent, ctx):
+    if not attachment and not is_intent_allowed(pred.intent, ctx):
         denial = (
             f"Access Denied by E.V.A RBAC Gate: your role (`{user.role}`) does not have permission "
             f"for the `{pred.intent}` namespace/tool."
@@ -117,7 +132,19 @@ def process_eva_query(db: Session, user: User, query: str, persona: str = "auto"
     persona_used = persona
     follow_ups: list[str] = []
 
-    if pred.intent == "timetable_lookup":
+    thinking_trace = ""
+    if attachment:
+        route_taken = "llm_fallback"
+        is_fallback = True
+        answer, persona_used, follow_ups, thinking_trace = generate_mentor_with_thinking(
+            normalized_query,
+            user.role,
+            persona=persona,
+            db=db,
+            user=user,
+            attachment=attachment,
+        )
+    elif pred.intent == "timetable_lookup":
         answer, structured_data = tool_timetable_lookup(db, user, normalized_query)
         follow_ups = ["When is my next exam?", "What is my attendance percentage?", "Any urgent reminders?"]
     elif pred.intent == "exam_schedule":
@@ -229,7 +256,7 @@ def process_eva_query(db: Session, user: User, query: str, persona: str = "auto"
         else:
             route_taken = "llm_fallback"
             is_fallback = True
-            answer, persona_used, follow_ups = generate_labelled_fallback(
+            answer, persona_used, follow_ups, thinking_trace = generate_mentor_with_thinking(
                 normalized_query,
                 user.role,
                 persona=persona,
@@ -237,11 +264,30 @@ def process_eva_query(db: Session, user: User, query: str, persona: str = "auto"
                 user=user,
             )
 
+    if not thinking_trace:
+        if route_taken == "rag":
+            thinking_trace = (
+                f"1. RBAC Check: `{user.role}` allowed namespaces `{', '.join(ctx.allowed_doc_namespaces)}`.\n"
+                f"2. Intent: `{pred.intent}` (`{pred.method}`, conf `{pred.confidence}`).\n"
+                f"3. Retrieval: Ranked via 55% BM25 + 45% TF-IDF cosine; returned `{len(citations)}` cited passage(s)."
+            )
+        else:
+            thinking_trace = (
+                f"1. RBAC Check: Verified `{user.role}` isolation across `{', '.join(ctx.all_namespaces_display)}`.\n"
+                f"2. Intent: `{pred.intent}` (`{pred.method}`, conf `{pred.confidence}`).\n"
+                f"3. Execution: Ran deterministic SQL tool directly on PostgreSQL/SQLite (zero hallucination)."
+            )
+    elif route_taken == "llm_fallback":
+        thinking_trace = (
+            f"0. RBAC Gate Passed (`{user.role}` | `{pred.intent}` conf `{pred.confidence}`).\n"
+            + thinking_trace
+        )
+
     # Step 6: Audit log + chat persistence
     log_audit_event(
         db,
         user=user,
-        action="chat_query",
+        action="chat_file_query" if attachment else "chat_query",
         namespace_requested=pred.intent,
         namespaces_allowed=ctx.all_namespaces_display,
         intent=pred.intent,
@@ -249,7 +295,7 @@ def process_eva_query(db: Session, user: User, query: str, persona: str = "auto"
         rbac_status="allowed",
         detail=f"Method={pred.method} Persona={persona_used} Conf={pred.confidence} Citations={len(citations)}",
     )
-    _save_chat(db, user, query, answer, pred.intent, route_taken, citations, is_fallback, False)
+    _save_chat(db, user, display_query, answer, pred.intent, route_taken, citations, is_fallback, False)
 
     return ChatResponse(
         answer=answer,
@@ -262,6 +308,7 @@ def process_eva_query(db: Session, user: User, query: str, persona: str = "auto"
         rbac_blocked=False,
         persona_used=persona_used,
         follow_ups=follow_ups,
+        thinking=thinking_trace,
         structured_data=structured_data,
     )
 

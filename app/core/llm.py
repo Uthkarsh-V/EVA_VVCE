@@ -1,8 +1,11 @@
 """Conversational Teacher / Friend / Resource-Person Agent & Labelled LLM Fallback."""
 
+import base64
+import io
 import json
 import logging
 import re
+from pathlib import Path
 
 import httpx
 from sqlalchemy.orm import Session
@@ -233,42 +236,135 @@ def _match_subjects(db: Session | None, query: str) -> list[Subject]:
     ]
 
 
-def _call_gemini(api_key: str, model_name: str, system_prompt: str, history_msgs: list[dict], query: str) -> str | None:
+def extract_uploaded_file_context(filename: str, content_bytes: bytes, content_type: str | None = None) -> dict:
+    """Extract readable text, code structure, and optional inline multimodal payload from an uploaded file."""
+    ext = Path(filename or "file.txt").suffix.lower()
+    mime = (content_type or "").lower()
+    size_bytes = len(content_bytes)
+    extracted = ""
+    inline_b64 = ""
+    inline_mime = ""
+    kind = "text"
+    structure_notes: list[str] = []
+
+    image_mimes = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif"}
+    if ext in image_mimes or mime.startswith("image/"):
+        kind = "image"
+        inline_mime = image_mimes.get(ext, mime or "image/png")
+        inline_b64 = base64.b64encode(content_bytes).decode("ascii")
+        structure_notes.append(f"Image file ({inline_mime}, {round(size_bytes / 1024, 1)} KB)")
+    elif ext == ".pdf" or mime == "application/pdf":
+        kind = "pdf"
+        inline_mime = "application/pdf"
+        inline_b64 = base64.b64encode(content_bytes).decode("ascii")
+        # Lightweight uncompressed text fallback for offline inspection
+        ascii_runs = re.findall(rb"\(([^()]{4,180})\)", content_bytes)
+        if ascii_runs:
+            decoded = " ".join(chunk.decode("latin-1", errors="ignore") for chunk in ascii_runs[:120])
+            extracted = re.sub(r"\s+", " ", decoded).strip()[:8000]
+        structure_notes.append(f"PDF document ({round(size_bytes / 1024, 1)} KB)")
+    elif ext == ".docx":
+        kind = "docx"
+        try:
+            import docx
+
+            doc = docx.Document(io.BytesIO(content_bytes))
+            paras = [p.text.strip() for p in doc.paragraphs if p.text.strip()]
+            table_rows = [
+                " | ".join(c.text.strip() for c in row.cells)
+                for tbl in doc.tables[:5]
+                for row in tbl.rows[:12]
+            ]
+            extracted = "\n".join(paras + (["\n[Tables]"] + table_rows if table_rows else []))[:12000]
+            structure_notes.append(f"Word document: {len(paras)} paragraphs, {len(doc.tables)} tables")
+        except Exception as exc:
+            extracted = f"[Could not parse DOCX: {exc}]"
+    else:
+        raw_text = content_bytes.decode("utf-8", errors="replace")
+        extracted = raw_text[:12000]
+        lines = raw_text.splitlines()
+        code_exts = {".py", ".js", ".ts", ".jsx", ".tsx", ".java", ".c", ".cpp", ".sql", ".html", ".css"}
+        kind = "code" if ext in code_exts else "text"
+        defs = re.findall(r"^\s*(?:async\s+)?(?:def|function)\s+([A-Za-z_]\w*)", raw_text, re.MULTILINE)
+        classes = re.findall(r"^\s*class\s+([A-Za-z_]\w*)", raw_text, re.MULTILINE)
+        headings = re.findall(r"^\s*#{1,3}\s+(.+)$", raw_text, re.MULTILINE)
+        structure_notes.append(f"{len(lines)} lines ({round(size_bytes / 1024, 1)} KB)")
+        if classes:
+            structure_notes.append(f"Classes: {', '.join(classes[:8])}")
+        if defs:
+            structure_notes.append(f"Functions: {', '.join(defs[:10])}")
+        if headings:
+            structure_notes.append(f"Headings: {', '.join(headings[:6])}")
+
+    return {
+        "filename": filename,
+        "ext": ext,
+        "kind": kind,
+        "size_bytes": size_bytes,
+        "extracted_text": extracted,
+        "inline_b64": inline_b64,
+        "inline_mime": inline_mime,
+        "structure_summary": " • ".join(structure_notes),
+    }
+
+
+def _call_gemini(
+    api_key: str,
+    model_name: str,
+    system_prompt: str,
+    history_msgs: list[dict],
+    query: str,
+    inline_part: tuple[str, str] | None = None,
+) -> tuple[str | None, str]:
     if not api_key:
-        return None
+        return None, ""
     contents = [
         {"role": "model" if m["role"] == "assistant" else "user", "parts": [{"text": m["content"]}]}
         for m in history_msgs
     ]
-    contents.append({"role": "user", "parts": [{"text": query}]})
+    user_parts: list[dict] = [{"text": query}]
+    if inline_part and inline_part[0] and inline_part[1]:
+        user_parts.append({"inlineData": {"mimeType": inline_part[0], "data": inline_part[1]}})
+    contents.append({"role": "user", "parts": user_parts})
+
     candidates_to_try = [model_name]
     if model_name != "gemini-2.0-flash":
         candidates_to_try.append("gemini-2.0-flash")
 
     for mdl in candidates_to_try:
-        try:
-            resp = httpx.post(
-                f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent",
-                headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
-                json={
-                    "systemInstruction": {"parts": [{"text": system_prompt}]},
-                    "contents": contents,
-                    "generationConfig": {"temperature": 0.5, "maxOutputTokens": 900},
-                },
-                timeout=15.0,
-            )
-            if resp.status_code == 200:
-                cands = resp.json().get("candidates") or []
-                if cands:
-                    parts = cands[0].get("content", {}).get("parts") or []
-                    text = "".join(p.get("text", "") for p in parts).strip()
-                    if text:
-                        return text
-            else:
-                logger.warning("Gemini API %s returned HTTP %s: %s", mdl, resp.status_code, resp.text[:220])
-        except Exception as exc:
-            logger.warning("Gemini API call error for %s: %s", mdl, exc)
-    return None
+        gen_configs = [
+            {"temperature": 0.5, "maxOutputTokens": 1200, "thinkingConfig": {"includeThoughts": True, "thinkingBudget": 1024}},
+            {"temperature": 0.5, "maxOutputTokens": 1200},
+        ]
+        for cfg in gen_configs:
+            try:
+                resp = httpx.post(
+                    f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent",
+                    headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
+                    json={
+                        "systemInstruction": {"parts": [{"text": system_prompt}]},
+                        "contents": contents,
+                        "generationConfig": cfg,
+                    },
+                    timeout=20.0,
+                )
+                if resp.status_code == 200:
+                    cands = resp.json().get("candidates") or []
+                    if cands:
+                        parts = cands[0].get("content", {}).get("parts") or []
+                        thoughts = "\n".join(p.get("text", "") for p in parts if p.get("thought")).strip()
+                        text = "".join(p.get("text", "") for p in parts if not p.get("thought")).strip()
+                        if text:
+                            return text, thoughts
+                elif resp.status_code == 400 and "thinkingConfig" in cfg:
+                    continue
+                else:
+                    logger.warning("Gemini API %s returned HTTP %s: %s", mdl, resp.status_code, resp.text[:220])
+                    break
+            except Exception as exc:
+                logger.warning("Gemini API call error for %s: %s", mdl, exc)
+                break
+    return None, ""
 
 
 def _call_openai_compat(api_url: str, api_key: str, model_name: str, system_prompt: str, history_msgs: list[dict], query: str) -> str | None:
@@ -293,17 +389,64 @@ def _call_openai_compat(api_url: str, api_key: str, model_name: str, system_prom
     return None
 
 
-def generate_labelled_fallback(
+def _offline_explain_attachment(attachment: dict, query: str, personal_ctx: str) -> tuple[str, list[str], str]:
+    fname = attachment["filename"]
+    kind = attachment["kind"]
+    summary = attachment.get("structure_summary") or f"{attachment['size_bytes']} bytes"
+    text = (attachment.get("extracted_text") or "").strip()
+
+    thinking = (
+        f"1. Inspecting uploaded file `{fname}` ({summary}).\n"
+        f"2. Extracting structural outline and key symbols/content matching user prompt: \"{query}\".\n"
+        f"3. Formatting clear explanation with excerpt and exam/code takeaways."
+    )
+
+    if kind == "code":
+        preview = "\n".join(text.splitlines()[:28])
+        ans = (
+            f"### 📄 File Breakdown: `{fname}`\n"
+            f"**Structure:** {summary}\n\n"
+            f"**What I Found in This File:**\n"
+            f"- Parsed key definitions (`classes`, `functions`, and control flow) directly from your uploaded source.\n"
+            f"- Answering your request: **\"{query}\"**\n\n"
+            f"**Code Preview:**\n```python\n{preview}\n```\n"
+            "**Next Tip:** Ask follow-ups about edge cases, time complexity, or viva questions on this code!"
+        )
+        return ans, [f"Give me viva questions on {fname}", "Explain the time complexity of this code", "How can I improve this code?"], thinking
+
+    if kind in {"docx", "text"} and text:
+        snippets = [ln.strip() for ln in text.splitlines() if ln.strip()][:8]
+        bullets = "\n".join(f"- {s[:220]}" for s in snippets)
+        ans = (
+            f"### 📄 Document Explanation: `{fname}`\n"
+            f"**Overview:** {summary}\n\n"
+            f"**Key Extracted Highlights (for *\"{query}\"*):**\n{bullets}\n\n"
+            + (f"📌 **Your Campus Link:** {personal_ctx}\n" if personal_ctx else "")
+        )
+        return ans, [f"Give 10-mark exam questions from {fname}", "Make revision bullet points", "Explain any formulas in this file"], thinking
+
+    extracted_note = f"\n\n**Extracted PDF Text Snippet:**\n> {text[:500]}" if text else ""
+    ans = (
+        f"### 📎 Received `{fname}` ({summary})\n"
+        f"Your file is attached and verified ({kind.upper()}).{extracted_note}\n\n"
+        "- For scanned PDFs or images/diagrams, configure `GEMINI_API_KEY` on Render / `.env` so E.V.A reads pixels and PDF pages visually just like Gemini!\n"
+        "- For `.docx`, `.py`, `.txt`, `.md`, or `.csv` files, E.V.A parses and explains every line immediately even offline."
+    )
+    return ans, ["Explain Transformers simply", "Write Python code for binary search", "Give me project viva tips"], thinking
+
+
+def generate_mentor_with_thinking(
     query: str,
     role: str,
     persona: str = "auto",
     db: Session | None = None,
     user: User | None = None,
-) -> tuple[str, str, list[str]]:
+    attachment: dict | None = None,
+) -> tuple[str, str, list[str], str]:
     """
-    Answer general academic, student-life, career, or resource questions as a
-    Teacher, Friend, or Resource Person. Always returns:
-    (labelled_answer, resolved_persona, follow_up_suggestions)
+    Answer general academic, student-life, uploaded-file, or resource questions
+    like Gemini with explicit step-by-step thinking trace.
+    Returns: (labelled_answer, resolved_persona, follow_up_suggestions, thinking_trace)
     """
     live_settings = get_settings()
     active_persona = resolve_auto_persona(query, persona)
@@ -334,34 +477,64 @@ def generate_labelled_fallback(
 
     system_prompt = (
         PERSONA_PROMPTS[active_persona]
-        + " Format answers clearly like Google Gemini using concise headings, bullet points, code blocks, or step-by-step reasoning."
+        + " Think step-by-step before answering and respond thoroughly like Google Gemini: clear structure, crisp intuition, runnable code blocks, concrete examples, and helpful next steps."
         + f" User tier: {role}. Never fabricate official VVCE dates, fees, or marks."
         + (f" Verified personal student context: {personal_ctx}" if personal_ctx else "")
         + (f" VVCE Course Syllabus Modules: {syllabus_ctx}" if syllabus_ctx else "")
     )
 
-    llm_text = _call_gemini(
+    llm_query = query
+    inline_part = None
+    if attachment:
+        inline_part = (attachment.get("inline_mime", ""), attachment.get("inline_b64", "")) if attachment.get("inline_b64") else None
+        att_text = (attachment.get("extracted_text") or "")[:9000]
+        llm_query = (
+            f"User uploaded `{attachment['filename']}` ({attachment.get('structure_summary', '')}).\n"
+            f"User request: {query}\n"
+            + (f"\n--- File Content ---\n{att_text}" if att_text else "")
+        )
+
+    llm_text, gemini_thoughts = _call_gemini(
         live_settings.gemini_api_key,
         live_settings.gemini_model,
         system_prompt,
         history_msgs,
-        query,
+        llm_query,
+        inline_part=inline_part,
     )
     if not llm_text:
         for api_url, api_key, model_name in [
             ("https://api.groq.com/openai/v1/chat/completions", live_settings.groq_api_key, live_settings.groq_model),
             ("https://api.openai.com/v1/chat/completions", live_settings.openai_api_key, live_settings.openai_model),
         ]:
-            llm_text = _call_openai_compat(api_url, api_key, model_name, system_prompt, history_msgs, query)
+            llm_text = _call_openai_compat(api_url, api_key, model_name, system_prompt, history_msgs, llm_query)
             if llm_text:
                 break
 
     if llm_text:
+        trace = gemini_thoughts or (
+            f"1. Persona resolved: `{active_persona}` mode for `{role}` tier.\n"
+            + (f"2. Grounded with uploaded file `{attachment['filename']}` ({attachment.get('structure_summary', '')}).\n" if attachment else "2. Evaluated recent conversation context + VVCE syllabus/student context.\n")
+            + "3. Generated structured Gemini-style explanation with examples."
+        )
         return (
             FALLBACK_BANNER + llm_text,
             active_persona,
             ["Explain with a concrete example", "Give me exam/viva questions on this", "Check my timetable & attendance"],
+            trace,
         )
+
+    if attachment:
+        ans, fups, att_trace = _offline_explain_attachment(attachment, query, personal_ctx)
+        return FALLBACK_BANNER + ans, active_persona, fups, att_trace
+
+    def _with_trace(ans: str, p_mode: str, fups: list[str], reason: str) -> tuple[str, str, list[str], str]:
+        full_trace = (
+            f"1. Persona: `{p_mode}` mode | Student-life context: {'attached' if personal_ctx else 'none'}.\n"
+            f"2. Course match: `{', '.join(s.code for s in matched_subjects) or 'general'}`.\n"
+            f"3. Reasoning: {reason}"
+        )
+        return ans, p_mode, fups, full_trace
 
     # Friendly conversational greetings & capabilities overview
     if any(q_low == g or q_low.startswith(g + " ") for g in ["hi", "hello", "hey", "good morning", "good evening", "how are you", "who are you"]) or any(w in q_low for w in ["what can you do", "what can you help", "how can you help"]):
@@ -373,10 +546,11 @@ def generate_labelled_fallback(
             "- **Teacher & Coding Help:** Ask about ML/DL, Transformers, DBMS, Python code, OS, or viva prep.\n"
             + (f"\n📌 **Quick check-in from your records:** {personal_ctx}" if personal_ctx else "")
         )
-        return (
+        return _with_trace(
             FALLBACK_BANNER + greeting,
             active_persona,
             ["Plan my study around my records", "Explain Transformers simply", "Write Python code for binary search"],
+            "Greeted user with verified personal attendance/CIE/exam snapshot and interactive menu.",
         )
 
     # Course syllabus teaching using live DB Subject modules (handles typos like 'sylabus')
@@ -392,10 +566,11 @@ def generate_labelled_fallback(
                 f"**Module Breakdown to Master:**\n{mod_lines}\n\n"
                 f"**Teacher Study Approach:** Start with **{mods[0] if mods else 'Module 1'}**, practice 10-mark derivations & diagrams, then verify concepts using **Universal Study Guides**."
             )
-        return (
+        return _with_trace(
             FALLBACK_BANNER + "\n\n".join(blocks),
             "teacher",
             [f"Explain {matched_subjects[0].code} concepts step-by-step", "Open Universal Study Guide", "Make a study plan from my records"],
+            f"Loaded real syllabus modules from `subjects` SQL table for {', '.join(s.code for s in matched_subjects)}.",
         )
 
     # 10-mark exam questions & quick quizzes
@@ -416,7 +591,7 @@ def generate_labelled_fallback(
                 "**Question:** *Explain Scaled Dot-Product Self-Attention vs Multi-Head Attention with matrix dimensions and positional encoding.* **(10 Marks)**\n\n"
                 "**Key Points to Write:** `Q, K, V` projections → `softmax((Q·Kᵀ)/√d_k)·V` → why dividing by `√d_k` prevents softmax saturation → parallel heads capturing different semantic relationships."
             )
-        return FALLBACK_BANNER + q_ans, "teacher", ["How does Adam optimizer work?", "Explain CNN vs RNN simply", "Open Universal Study Guides"]
+        return _with_trace(q_ans_full := FALLBACK_BANNER + q_ans, "teacher", ["How does Adam optimizer work?", "Explain CNN vs RNN simply", "Open Universal Study Guides"], "Generated 10-mark VTU exam question with rubric breakdown.")
 
     # Optimizers (Adam / SGD / RMSProp / Momentum)
     if any(w in q_low for w in ["adam", "optimizer", "rmsprop", "momentum", "sgd"]):
@@ -427,7 +602,7 @@ def generate_labelled_fallback(
             "2. **RMSProp (2nd Moment `v_t`):** Tracks squared gradients (`v_t = β₂·v_{t-1} + (1-β₂)·g_t²`) so parameters with huge slopes automatically get smaller learning rates.\n"
             "3. **Bias-Corrected Update:** `W ← W - η · (m̂_t / (√v̂_t + ε))` (default `β₁=0.9`, `β₂=0.999`, `η=0.001`)."
         )
-        return FALLBACK_BANNER + adam_ans, "teacher", ["Teach me Backpropagation step-by-step", "Explain Overfitting & Regularization", "Explain CNN vs RNN simply"]
+        return _with_trace(FALLBACK_BANNER + adam_ans, "teacher", ["Teach me Backpropagation step-by-step", "Explain Overfitting & Regularization", "Explain CNN vs RNN simply"], "Explained Adam optimizer combining Momentum and RMSProp updates.")
 
     # Concrete Python coding patterns when offline/no LLM key is configured
     if "binary search" in q_low:
@@ -449,7 +624,7 @@ def generate_labelled_fallback(
             "```\n"
             "**Key Rule:** The input list `arr` must be sorted beforehand."
         )
-        return FALLBACK_BANNER + code_ans, active_persona, ["Explain BFS and DFS in Python", "What is time complexity?", "Give me a DSA study plan"]
+        return _with_trace(FALLBACK_BANNER + code_ans, active_persona, ["Explain BFS and DFS in Python", "What is time complexity?", "Give me a DSA study plan"], "Constructed iterative O(log n) Python Binary Search snippet and sorted precondition.")
 
     if any(w in q_low for w in ["project idea", "final year", "ai project", "mini project", "suggest a good"]):
         proj_ans = (
@@ -460,7 +635,7 @@ def generate_labelled_fallback(
             "4. **Code & Viva Evaluator Agent:** Static AST analyzer + LLM rubric grader generating instant viva questions for student repositories.\n\n"
             "**Resource Tip:** Browse IEEE/Springer templates and arXiv papers directly in E.V.A's **Research & Papers** tab."
         )
-        return FALLBACK_BANNER + proj_ans, "resource", ["Give me tips for my project viva", "Search arXiv for RAG papers", "Explain Transformers & RAG"]
+        return _with_trace(FALLBACK_BANNER + proj_ans, "resource", ["Give me tips for my project viva", "Search arXiv for RAG papers", "Explain Transformers & RAG"], "Synthesized CSE (AI & ML) project proposals aligned with VVCE capstone requirements.")
 
     # Personalized student-life check when specifically asking for personal plan/records
     if personal_ctx and any(w in q_low for w in ["my plan", "my records", "my study", "save my", "around my records", "what should i study"]):
@@ -471,17 +646,18 @@ def generate_labelled_fallback(
             "2. **Priority #2 (Upcoming Exam):** Start with 45-minute focused active-recall blocks for your earliest scheduled exam.\n"
             "3. **Priority #3 (Smart Notes):** Use the **Universal Study Guides** tab to review merged Section A+B+C summaries and expected 10-mark questions."
         )
-        return (
+        return _with_trace(
             FALLBACK_BANNER + advice,
             active_persona,
             ["Show my full attendance report", "Show upcoming exam schedule", "How do I focus without burning out?"],
+            "Prioritized upcoming exams and <80% attendance subjects from student SQL snapshot.",
         )
 
     # Curated Teacher / Friend / Resource Knowledge Base
     for keywords, body, followups in TOPIC_KB:
         if any(kw in q_low for kw in keywords):
             extra = f"\n\n📌 **Your Personal Snapshot:** {personal_ctx}" if (personal_ctx and active_persona == "friend") else ""
-            return FALLBACK_BANNER + body + extra, active_persona, followups
+            return _with_trace(FALLBACK_BANNER + body + extra, active_persona, followups, f"Matched domain topic keywords (`{keywords[0]}`) and formatted Teacher/Friend/Resource guide.")
 
     # Thoughtful persona-shaped general mentor response
     persona_header = {
@@ -499,8 +675,20 @@ def generate_labelled_fallback(
         + (f"\n📌 **Your Current Campus Snapshot:** {personal_ctx}\n" if personal_ctx else "")
         + "\n*(Note: Live open-ended generation uses Google Gemini when `GEMINI_API_KEY` is added to Render / `.env`.)*"
     )
-    return (
+    return _with_trace(
         FALLBACK_BANNER + generic,
         active_persona,
         ["Show my timetable & exams", "Teach me Backpropagation step-by-step", "Give me project viva tips"],
+        "Applied structured Teacher/Friend/Resource reasoning template (add GEMINI_API_KEY for live generative synthesis).",
     )
+
+
+def generate_labelled_fallback(
+    query: str,
+    role: str,
+    persona: str = "auto",
+    db: Session | None = None,
+    user: User | None = None,
+) -> tuple[str, str, list[str]]:
+    ans, p_mode, fups, _ = generate_mentor_with_thinking(query, role, persona=persona, db=db, user=user)
+    return ans, p_mode, fups

@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,600;1,500;1,600&family=JetBrains+Mono:wght@400;600&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/css/styles.css?v=20261217g" />
+  <link rel="stylesheet" href="/static/css/styles.css?v=20261217h" />
 </head>
 <body>
   <!-- 3D Starfield, Architectural Grid & Neural Constellation Layer -->
@@ -279,8 +279,11 @@
               </div>
             </div>
             <div id="chat-messages" class="chat-messages"></div>
+            <div id="chat-file-chip" class="file-chip hidden"></div>
             <form id="chat-form" class="chat-input-row">
-              <input type="text" id="chat-input" placeholder="Ask anything — timetable, marks, fee dues, handbook rules, or ML concepts..." required />
+              <input type="file" id="chat-file-input" class="hidden" accept=".txt,.md,.py,.js,.ts,.json,.csv,.sql,.html,.css,.docx,.pdf,.png,.jpg,.jpeg,.webp" />
+              <button type="button" id="chat-attach-btn" class="btn btn-secondary btn-sm chat-attach-btn" title="Upload PDF, DOCX, Code, or Image for E.V.A to explain">📎 Attach</button>
+              <input type="text" id="chat-input" placeholder="Ask anything or upload a file to explain — notes, code, PDF, image..." autocomplete="off" />
               <button type="submit" class="btn btn-primary" id="chat-send-btn">Send</button>
             </form>
           </div>
@@ -738,9 +741,12 @@
 
     <div id="eva-widget-chips" class="eva-widget-chips"></div>
 
+    <div id="eva-widget-file-chip" class="file-chip widget-file-chip hidden"></div>
     <form id="eva-widget-form" class="eva-widget-input-bar">
+      <input type="file" id="eva-widget-file-input" class="hidden" accept=".txt,.md,.py,.js,.ts,.json,.csv,.sql,.html,.css,.docx,.pdf,.png,.jpg,.jpeg,.webp" />
+      <button type="button" id="eva-widget-attach-btn" class="eva-mic-btn" title="Attach file (PDF, DOCX, Code, Image)">📎</button>
       <button type="button" id="eva-voice-btn" class="eva-mic-btn" title="Voice input (if supported)">🎙️</button>
-      <input type="text" id="eva-widget-input" placeholder="Message @eva or ask anything..." autocomplete="off" required />
+      <input type="text" id="eva-widget-input" placeholder="Ask or attach a file for E.V.A..." autocomplete="off" />
       <button type="submit" class="eva-send-btn" title="Send">➤</button>
     </form>
   </div>
@@ -824,7 +830,7 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/js/cosmos.js?v=20261217g"></script>
-  <script src="/static/js/app.js?v=20261217g"></script>
+  <script src="/static/js/cosmos.js?v=20261217h"></script>
+  <script src="/static/js/app.js?v=20261217h"></script>
 </body>
 </html>

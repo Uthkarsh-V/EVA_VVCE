@@ -10,6 +10,8 @@ const state = {
   ttViewMode: "matrix",
   slideIndices: {},
   persona: "auto",
+  chatFile: null,
+  widgetFile: null,
 };
 
 const QUICK_PROMPTS_BY_ROLE = {
@@ -58,7 +60,10 @@ function toast(msg) {
 }
 
 async function api(path, options = {}) {
-  const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
+  const headers = { ...(options.headers || {}) };
+  if (!(options.body instanceof FormData) && !headers["Content-Type"]) {
+    headers["Content-Type"] = "application/json";
+  }
   if (state.token) headers["Authorization"] = `Bearer ${state.token}`;
   const res = await fetch(path, { ...options, headers });
   const data = await res.json().catch(() => ({}));
@@ -415,28 +420,30 @@ function toggleEvaWidget(forceOpen) {
   }
 }
 
-function appendBubbleTo(container, query, res) {
-  const uDiv = document.createElement("div");
-  uDiv.className = "msg msg-user";
-  uDiv.textContent = query;
-  container.appendChild(uDiv);
+function renderThinkingHtml(thinking) {
+  if (!thinking) return "";
+  return `<details class="eva-thinking"><summary>🧠 Thinking Process ▾</summary><div class="eva-thinking-body">${escapeHtml(thinking)}</div></details>`;
+}
 
+function buildEvaMessageEl(res, { compact = false, onFollowUp }) {
   const eDiv = document.createElement("div");
   eDiv.className = `msg msg-eva ${res.rbac_blocked ? "msg-blocked" : ""}`;
+
   let badgeClass = "badge-tool";
-  let routeLabel = "Verified SQL";
+  let routeLabel = compact ? "Verified SQL" : "Verified SQL Fact";
   if (res.route_taken === "rag") {
     badgeClass = "badge-rag";
-    routeLabel = "Cited Handbook";
+    routeLabel = compact ? "Cited Handbook" : "Cited Handbook RAG";
   } else if (res.route_taken === "llm_fallback") {
     badgeClass = "badge-llm";
-    routeLabel = "AI Fallback";
+    routeLabel = compact ? "AI Mentor" : "AI Gemini / Mentor";
   } else if (res.rbac_blocked) {
     badgeClass = "badge-blocked";
-    routeLabel = "Blocked by RBAC";
+    routeLabel = compact ? "Blocked by RBAC" : "Blocked by RBAC Gate";
   }
+
   const citesHtml = (res.citations || [])
-    .map((c) => `<span class="ns-tag">📄 ${escapeHtml(c.source)}</span>`)
+    .map((c) => `<span class="ns-tag">📄 ${escapeHtml(c.source)}${compact ? "" : ` • ${escapeHtml(c.section)}`}</span>`)
     .join("");
   const followupsHtml = (res.follow_ups || [])
     .map((f) => `<button type="button" class="followup-chip" data-fq="${escapeHtml(f)}">↳ ${escapeHtml(f)}</button>`)
@@ -446,20 +453,37 @@ function appendBubbleTo(container, query, res) {
     : "";
 
   eDiv.innerHTML = `
+    ${renderThinkingHtml(res.thinking)}
     <div class="msg-body">${renderMarkdown(res.answer)}</div>
     ${citesHtml ? `<div class="ns-tags mt-8">${citesHtml}</div>` : ""}
     ${followupsHtml ? `<div class="followup-row">${followupsHtml}</div>` : ""}
     <div class="msg-meta">
       <span class="badge ${badgeClass}">${routeLabel}</span>
       ${personaTag}
-      <button type="button" class="copy-msg-btn speak-msg-btn">🔊</button>
+      ${compact ? "" : `<button type="button" class="copy-msg-btn">📋 Copy</button>`}
+      <button type="button" class="copy-msg-btn speak-msg-btn">${compact ? "🔊" : "🔊 Listen"}</button>
     </div>
   `;
+  const copyBtn = eDiv.querySelector(".copy-msg-btn:not(.speak-msg-btn)");
+  if (copyBtn) {
+    copyBtn.addEventListener("click", async () => {
+      await navigator.clipboard.writeText(res.answer || "");
+      toast("Copied response!");
+    });
+  }
   eDiv.querySelector(".speak-msg-btn").addEventListener("click", () => speakText(res.answer));
   eDiv.querySelectorAll(".followup-chip").forEach((ch) =>
-    ch.addEventListener("click", () => sendFloatingWidgetQuery(ch.dataset.fq))
+    ch.addEventListener("click", () => onFollowUp(ch.dataset.fq))
   );
-  container.appendChild(eDiv);
+  return eDiv;
+}
+
+function appendBubbleTo(container, query, res) {
+  const uDiv = document.createElement("div");
+  uDiv.className = "msg msg-user";
+  uDiv.textContent = query;
+  container.appendChild(uDiv);
+  container.appendChild(buildEvaMessageEl(res, { compact: true, onFollowUp: (fq) => sendEvaTurn(fq, "widget") }));
   container.scrollTop = container.scrollHeight;
 }
 
@@ -473,26 +497,7 @@ function speakText(txt) {
 }
 
 async function sendFloatingWidgetQuery(query) {
-  if (!query.trim()) return;
-  document.getElementById("eva-widget-input").value = "";
-  const wBox = document.getElementById("eva-widget-messages");
-  const cBox = document.getElementById("chat-messages");
-
-  const typing = document.createElement("div");
-  typing.className = "msg msg-eva";
-  typing.innerHTML = `<div class="typing-dots"><span></span><span></span><span></span></div>`;
-  wBox.appendChild(typing);
-  wBox.scrollTop = wBox.scrollHeight;
-
-  try {
-    const res = await api("/api/chat/ask", { method: "POST", body: JSON.stringify({ query, persona: state.persona }) });
-    typing.remove();
-    appendBubbleTo(wBox, query, res);
-    if (cBox) appendChatBubble(query, res);
-  } catch (err) {
-    typing.remove();
-    toast(err.message);
-  }
+  return sendEvaTurn(query, "widget");
 }
 
 async function loadHomeOverview() {
@@ -685,83 +690,86 @@ function appendChatBubble(query, res) {
   uDiv.className = "msg msg-user";
   uDiv.textContent = query;
   box.appendChild(uDiv);
-
-  const eDiv = document.createElement("div");
-  eDiv.className = `msg msg-eva ${res.rbac_blocked ? "msg-blocked" : ""}`;
-
-  let badgeClass = "badge-tool";
-  let routeLabel = "Verified SQL Fact";
-  if (res.route_taken === "rag") {
-    badgeClass = "badge-rag";
-    routeLabel = "Cited Handbook RAG";
-  } else if (res.route_taken === "llm_fallback") {
-    badgeClass = "badge-llm";
-    routeLabel = "AI Doubt Fallback";
-  } else if (res.rbac_blocked) {
-    badgeClass = "badge-blocked";
-    routeLabel = "Blocked by RBAC Gate";
-  }
-
-  const citesHtml = (res.citations || [])
-    .map((c) => `<span class="ns-tag">📄 ${escapeHtml(c.source)} • ${escapeHtml(c.section)}</span>`)
-    .join("");
-  const followupsHtml = (res.follow_ups || [])
-    .map((f) => `<button type="button" class="followup-chip" data-fq="${escapeHtml(f)}">↳ ${escapeHtml(f)}</button>`)
-    .join("");
-  const personaTag = res.persona_used && res.is_llm_fallback
-    ? `<span class="badge badge-rag">${escapeHtml(res.persona_used.toUpperCase())} MODE</span>`
-    : "";
-
-  eDiv.innerHTML = `
-    <div class="msg-body">${renderMarkdown(res.answer)}</div>
-    ${citesHtml ? `<div class="ns-tags mt-8">${citesHtml}</div>` : ""}
-    ${followupsHtml ? `<div class="followup-row">${followupsHtml}</div>` : ""}
-    <div class="msg-meta">
-      <span class="badge ${badgeClass}">${routeLabel}</span>
-      ${personaTag}
-      <button type="button" class="copy-msg-btn">📋 Copy</button>
-      <button type="button" class="copy-msg-btn speak-msg-btn">🔊 Listen</button>
-    </div>
-  `;
-  eDiv.querySelector(".copy-msg-btn").addEventListener("click", async () => {
-    await navigator.clipboard.writeText(res.answer || "");
-    toast("Copied response!");
-  });
-  eDiv.querySelector(".speak-msg-btn").addEventListener("click", () => speakText(res.answer));
-  eDiv.querySelectorAll(".followup-chip").forEach((ch) =>
-    ch.addEventListener("click", () => sendChatQuery(ch.dataset.fq))
-  );
-  box.appendChild(eDiv);
+  box.appendChild(buildEvaMessageEl(res, { compact: false, onFollowUp: (fq) => sendEvaTurn(fq, "main") }));
   box.scrollTop = box.scrollHeight;
 }
 
-async function sendChatQuery(query) {
-  if (!query.trim()) return;
-  document.getElementById("chat-input").value = "";
-  const box = document.getElementById("chat-messages");
+function updateAttachmentChip(mode) {
+  const isWidget = mode === "widget";
+  const file = isWidget ? state.widgetFile : state.chatFile;
+  const chip = document.getElementById(isWidget ? "eva-widget-file-chip" : "chat-file-chip");
+  const inputEl = document.getElementById(isWidget ? "eva-widget-file-input" : "chat-file-input");
+  if (!chip) return;
+  if (!file) {
+    chip.classList.add("hidden");
+    chip.innerHTML = "";
+    if (inputEl) inputEl.value = "";
+    return;
+  }
+  chip.classList.remove("hidden");
+  chip.innerHTML = `<span>📎 ${escapeHtml(file.name)} (${Math.max(1, Math.round(file.size / 1024))} KB)</span><button type="button" title="Remove">✕</button>`;
+  chip.querySelector("button").addEventListener("click", () => {
+    if (isWidget) state.widgetFile = null;
+    else state.chatFile = null;
+    updateAttachmentChip(mode);
+  });
+}
+
+async function sendEvaTurn(rawQuery, source = "main") {
+  const isWidget = source === "widget";
+  const file = isWidget ? state.widgetFile : state.chatFile;
+  const trimmed = (rawQuery || "").trim();
+  if (!trimmed && !file) return;
+
+  const query = trimmed || "Explain this uploaded file clearly with key takeaways.";
+  const displayQuery = file ? `[📎 ${file.name}] ${query}` : query;
+
+  const inputBox = document.getElementById(isWidget ? "eva-widget-input" : "chat-input");
+  if (inputBox) inputBox.value = "";
+  if (isWidget) state.widgetFile = null;
+  else state.chatFile = null;
+  updateAttachmentChip(source);
+
+  const primaryBox = document.getElementById(isWidget ? "eva-widget-messages" : "chat-messages");
   const typing = document.createElement("div");
   typing.className = "msg msg-eva";
-  typing.innerHTML = `<div class="typing-dots"><span></span><span></span><span></span></div>`;
-  box.appendChild(typing);
-  box.scrollTop = box.scrollHeight;
+  typing.innerHTML = `<div class="thinking-loader"><div class="typing-dots"><span></span><span></span><span></span></div><span>E.V.A is thinking${file ? " & analyzing " + escapeHtml(file.name) : ""}...</span></div>`;
+  primaryBox.appendChild(typing);
+  primaryBox.scrollTop = primaryBox.scrollHeight;
 
   try {
-    const res = await api("/api/chat/ask", { method: "POST", body: JSON.stringify({ query, persona: state.persona }) });
+    let res;
+    if (file) {
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("query", query);
+      fd.append("persona", state.persona);
+      res = await api("/api/chat/ask-with-file", { method: "POST", body: fd });
+    } else {
+      res = await api("/api/chat/ask", { method: "POST", body: JSON.stringify({ query, persona: state.persona }) });
+    }
     typing.remove();
-    appendChatBubble(query, res);
+    appendChatBubble(displayQuery, res);
     const wBox = document.getElementById("eva-widget-messages");
-    if (wBox) appendBubbleTo(wBox, query, res);
-    document.getElementById("pipeline-trace").innerHTML = `
-      <div><strong>RBAC Status:</strong> ${res.rbac_blocked ? "🔴 BLOCKED" : "🟢 ALLOWED"}</div>
-      <div><strong>Intent:</strong> <code>${escapeHtml(res.intent)}</code> (${res.confidence})</div>
-      <div><strong>Route:</strong> <code>${escapeHtml(res.route_taken)}</code></div>
-      <div><strong>Allowed Namespaces:</strong> ${res.allowed_namespaces.map((n) => `<code>${escapeHtml(n)}</code>`).join(", ")}</div>
-      <div><strong>Citations:</strong> ${(res.citations || []).length}</div>
-    `;
+    if (wBox) appendBubbleTo(wBox, displayQuery, res);
+    const traceEl = document.getElementById("pipeline-trace");
+    if (traceEl) {
+      traceEl.innerHTML = `
+        <div><strong>RBAC Status:</strong> ${res.rbac_blocked ? "🔴 BLOCKED" : "🟢 ALLOWED"}</div>
+        <div><strong>Intent:</strong> <code>${escapeHtml(res.intent)}</code> (${res.confidence})</div>
+        <div><strong>Route:</strong> <code>${escapeHtml(res.route_taken)}</code></div>
+        <div><strong>Allowed Namespaces:</strong> ${res.allowed_namespaces.map((n) => `<code>${escapeHtml(n)}</code>`).join(", ")}</div>
+        <div><strong>Citations:</strong> ${(res.citations || []).length}</div>
+      `;
+    }
   } catch (err) {
     typing.remove();
     toast(err.message);
   }
+}
+
+async function sendChatQuery(query) {
+  return sendEvaTurn(query, "main");
 }
 
 async function loadChatHistory() {
@@ -1471,7 +1479,14 @@ document.addEventListener("DOMContentLoaded", async () => {
   });
   document.getElementById("eva-widget-form").addEventListener("submit", (e) => {
     e.preventDefault();
-    sendFloatingWidgetQuery(document.getElementById("eva-widget-input").value);
+    sendEvaTurn(document.getElementById("eva-widget-input").value, "widget");
+  });
+  document.getElementById("eva-widget-attach-btn").addEventListener("click", () => {
+    document.getElementById("eva-widget-file-input").click();
+  });
+  document.getElementById("eva-widget-file-input").addEventListener("change", (e) => {
+    state.widgetFile = e.target.files[0] || null;
+    updateAttachmentChip("widget");
   });
 
   // Command Palette (Ctrl + K) & Timetable Matrix toggle
@@ -1528,7 +1543,14 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   document.getElementById("chat-form").addEventListener("submit", (e) => {
     e.preventDefault();
-    sendChatQuery(document.getElementById("chat-input").value);
+    sendEvaTurn(document.getElementById("chat-input").value, "main");
+  });
+  document.getElementById("chat-attach-btn").addEventListener("click", () => {
+    document.getElementById("chat-file-input").click();
+  });
+  document.getElementById("chat-file-input").addEventListener("change", (e) => {
+    state.chatFile = e.target.files[0] || null;
+    updateAttachmentChip("main");
   });
 
   document.getElementById("refresh-portal-btn").addEventListener("click", loadPortal);

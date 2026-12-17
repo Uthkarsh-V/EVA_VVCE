@@ -1,9 +1,10 @@
 """E.V.A Core Conversational Chat & Proactive Nudges Routes."""
 
 import json
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
+from app.core.llm import extract_uploaded_file_context
 from app.core.router import process_eva_query
 from app.core.tools import tool_proactive_nudges
 from app.database import get_db
@@ -22,6 +23,25 @@ def ask_eva(
     db: Session = Depends(get_db),
 ):
     return process_eva_query(db, current_user, payload.query, persona=payload.persona)
+
+
+@router.post("/ask-with-file", response_model=ChatResponse)
+async def ask_eva_with_file(
+    file: UploadFile = File(...),
+    query: str = Form("Explain this uploaded file clearly with key takeaways."),
+    persona: str = Form("auto"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    raw = await file.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+    if len(raw) > 8 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Please upload a file smaller than 8 MB.")
+    attachment = extract_uploaded_file_context(file.filename or "upload.txt", raw, file.content_type)
+    clean_query = (query or "").strip() or "Explain this uploaded file clearly with key takeaways."
+    safe_persona = persona if persona in {"auto", "teacher", "friend", "resource"} else "auto"
+    return process_eva_query(db, current_user, clean_query, persona=safe_persona, attachment=attachment)
 
 
 @router.get("/history")
