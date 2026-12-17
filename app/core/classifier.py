@@ -87,7 +87,7 @@ INTENT_EXEMPLARS: dict[str, list[str]] = {
     "proactive_nudges": [
         "any urgent deadlines or alerts for me",
         "show my nudges and reminders",
-        "what needs my attention this week",
+        "what urgent items do i have this week",
     ],
     "study_plan": [
         "as internals are near get me study plan",
@@ -143,7 +143,10 @@ INTENT_EXEMPLARS: dict[str, list[str]] = {
         "suggest final year ai machine learning project ideas",
         "explain backpropagation and gradient descent",
         "what is the difference between cnn and rnn",
-        "help me understand attention mechanism",
+        "help me understand transformer self attention mechanism simply",
+        "how does adam optimizer gradient descent momentum work",
+        "give me a 10 mark exam question and quiz me on backprop",
+        "teach me machine learning syllabus modules step by step",
         "how does k means clustering work",
         "how is f1 score precision recall calculated in ml",
         "explain dbms normalization 1nf 2nf 3nf sql joins",
@@ -207,6 +210,22 @@ class IntentClassifier:
             for kw in keywords:
                 if re.search(rf"\b{re.escape(kw)}\b", q_clean):
                     return IntentPrediction(intent=intent, confidence=0.96, method="deterministic")
+
+        # 1b. Explicit educational / mentoring triggers before fuzzy TF-IDF (prevents 'Self-Attention' -> nudges or '10-mark exam question' -> exam_schedule)
+        educational_markers = (
+            "teach me",
+            "explain ",
+            "quiz me",
+            "10-mark",
+            "10 mark",
+            "exam question",
+            "how does ",
+            "difference between",
+            "step-by-step",
+            "step by step",
+        )
+        if any(m in q_clean for m in educational_markers):
+            return IntentPrediction(intent="doubt_fallback", confidence=0.92, method="mentor_rule")
 
         # 2. TF-IDF Cosine Similarity over curated exemplars
         q_vec = self.vectorizer.transform([q_clean])

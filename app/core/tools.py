@@ -233,10 +233,28 @@ def tool_notices_lookup(db: Session, ctx: RBACContext, _query: str) -> tuple[str
     return "\n".join(lines), {"notices": payload}
 
 
+SUBJECT_SHORTHANDS = {
+    "sepm": "BAI501",
+    "cn": "BAI502",
+    "toc": "BAI503",
+    "ml": "BAI515A",
+    "dl": "BAI515B",
+    "nlp": "BAI515B",
+    "lab": "BAIL504",
+}
+
+
 def tool_syllabus_lookup(db: Session, _user: User, query: str) -> tuple[str, dict[str, Any]]:
     subjects = db.query(Subject).order_by(Subject.code).all()
     q_low = query.lower()
-    matched = [s for s in subjects if s.code.lower() in q_low or any(w in s.name.lower() for w in q_low.split() if len(w) > 3)]
+    alias_codes = {code for alias, code in SUBJECT_SHORTHANDS.items() if re.search(rf"\b{alias}\b", q_low)}
+    matched = [
+        s
+        for s in subjects
+        if s.code in alias_codes
+        or s.code.lower() in q_low
+        or any(w in s.name.lower() for w in q_low.split() if len(w) > 3)
+    ]
     target = matched or subjects
     lines = ["**VVCE CSE (AI & ML) — Semester 5 Syllabus & Progress**\n"]
     payload = []

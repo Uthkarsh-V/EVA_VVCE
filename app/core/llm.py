@@ -1,10 +1,26 @@
 """Conversational Teacher / Friend / Resource-Person Agent & Labelled LLM Fallback."""
 
+import json
+import logging
+import re
+
 import httpx
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.models import AttendanceRecord, ChatMessage, ExamSchedule, InternalMark, Subject, User
+
+logger = logging.getLogger(__name__)
+
+SUBJECT_ALIASES = {
+    "sepm": "BAI501",
+    "cn": "BAI502",
+    "toc": "BAI503",
+    "ml": "BAI515A",
+    "dl": "BAI515B",
+    "nlp": "BAI515B",
+    "lab": "BAIL504",
+}
 
 FALLBACK_BANNER = "⚠️ **[AI-Generated Mentor Response — Not Official VVCE Policy/Record]**\n\n"
 
@@ -202,6 +218,21 @@ def build_student_life_context(db: Session, user: User) -> str:
     return " ".join(parts)
 
 
+def _match_subjects(db: Session | None, query: str) -> list[Subject]:
+    if not db:
+        return []
+    q_low = query.lower()
+    subjects = db.query(Subject).order_by(Subject.code).all()
+    alias_codes = {code for alias, code in SUBJECT_ALIASES.items() if re.search(rf"\b{alias}\b", q_low)}
+    return [
+        s
+        for s in subjects
+        if s.code in alias_codes
+        or s.code.lower() in q_low
+        or any(w in s.name.lower() for w in q_low.split() if len(w) > 3 and w not in {"teach", "syllabus", "sylabus", "explain", "what", "with", "about", "course"})
+    ]
+
+
 def _call_gemini(api_key: str, model_name: str, system_prompt: str, history_msgs: list[dict], query: str) -> str | None:
     if not api_key:
         return None
@@ -210,26 +241,33 @@ def _call_gemini(api_key: str, model_name: str, system_prompt: str, history_msgs
         for m in history_msgs
     ]
     contents.append({"role": "user", "parts": [{"text": query}]})
-    try:
-        resp = httpx.post(
-            f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent",
-            headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
-            json={
-                "systemInstruction": {"parts": [{"text": system_prompt}]},
-                "contents": contents,
-                "generationConfig": {"temperature": 0.5, "maxOutputTokens": 900},
-            },
-            timeout=15.0,
-        )
-        if resp.status_code == 200:
-            candidates = resp.json().get("candidates") or []
-            if candidates:
-                parts = candidates[0].get("content", {}).get("parts") or []
-                text = "".join(p.get("text", "") for p in parts).strip()
-                if text:
-                    return text
-    except Exception:
-        pass
+    candidates_to_try = [model_name]
+    if model_name != "gemini-2.0-flash":
+        candidates_to_try.append("gemini-2.0-flash")
+
+    for mdl in candidates_to_try:
+        try:
+            resp = httpx.post(
+                f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent",
+                headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
+                json={
+                    "systemInstruction": {"parts": [{"text": system_prompt}]},
+                    "contents": contents,
+                    "generationConfig": {"temperature": 0.5, "maxOutputTokens": 900},
+                },
+                timeout=15.0,
+            )
+            if resp.status_code == 200:
+                cands = resp.json().get("candidates") or []
+                if cands:
+                    parts = cands[0].get("content", {}).get("parts") or []
+                    text = "".join(p.get("text", "") for p in parts).strip()
+                    if text:
+                        return text
+            else:
+                logger.warning("Gemini API %s returned HTTP %s: %s", mdl, resp.status_code, resp.text[:220])
+        except Exception as exc:
+            logger.warning("Gemini API call error for %s: %s", mdl, exc)
     return None
 
 
@@ -286,11 +324,20 @@ def generate_labelled_fallback(
             history_msgs.append({"role": "user", "content": m.user_query})
             history_msgs.append({"role": "assistant", "content": m.eva_response[:500]})
 
+    matched_subjects = _match_subjects(db, query)
+    syllabus_ctx = ""
+    if matched_subjects:
+        syllabus_ctx = " | ".join(
+            f"{s.code} {s.name}: {', '.join(json.loads(s.syllabus_json or '[]'))}"
+            for s in matched_subjects
+        )
+
     system_prompt = (
         PERSONA_PROMPTS[active_persona]
         + " Format answers clearly like Google Gemini using concise headings, bullet points, code blocks, or step-by-step reasoning."
         + f" User tier: {role}. Never fabricate official VVCE dates, fees, or marks."
         + (f" Verified personal student context: {personal_ctx}" if personal_ctx else "")
+        + (f" VVCE Course Syllabus Modules: {syllabus_ctx}" if syllabus_ctx else "")
     )
 
     llm_text = _call_gemini(
@@ -331,6 +378,56 @@ def generate_labelled_fallback(
             active_persona,
             ["Plan my study around my records", "Explain Transformers simply", "Write Python code for binary search"],
         )
+
+    # Course syllabus teaching using live DB Subject modules (handles typos like 'sylabus')
+    if matched_subjects and any(w in q_low for w in ["syllabus", "sylabus", "syllbus", "teach", "module", "topics", "cover"]):
+        blocks = []
+        for s in matched_subjects:
+            mods = json.loads(s.syllabus_json or "[]")
+            pct = round((s.syllabus_hours_completed / max(s.total_syllabus_hours, 1)) * 100, 1)
+            mod_lines = "\n".join(f"  {idx+1}. **{m}**" for idx, m in enumerate(mods))
+            blocks.append(
+                f"### 📚 `{s.code}` — {s.name} ({s.credits} Credits | {pct}% covered)\n"
+                f"**Instructor:** {s.lead_faculty_name}\n\n"
+                f"**Module Breakdown to Master:**\n{mod_lines}\n\n"
+                f"**Teacher Study Approach:** Start with **{mods[0] if mods else 'Module 1'}**, practice 10-mark derivations & diagrams, then verify concepts using **Universal Study Guides**."
+            )
+        return (
+            FALLBACK_BANNER + "\n\n".join(blocks),
+            "teacher",
+            [f"Explain {matched_subjects[0].code} concepts step-by-step", "Open Universal Study Guide", "Make a study plan from my records"],
+        )
+
+    # 10-mark exam questions & quick quizzes
+    if any(w in q_low for w in ["10-mark", "10 mark", "exam question", "quiz me"]):
+        if "backprop" in q_low or "neural" in q_low:
+            q_ans = (
+                "### 📝 10-Mark VTU Exam Question — Backpropagation\n"
+                "**Question:** *Derive the Backpropagation weight-update equations for a multi-layer perceptron using the Chain Rule, and explain how ReLU/residual connections prevent vanishing gradients.* **(10 Marks)**\n\n"
+                "**Scoring Structure (Full Marks):**\n"
+                "1. **Diagram (2M):** 2-layer network showing inputs `x`, weights `W^(1), W^(2)`, activations `a = σ(z)`, and loss `L`.\n"
+                "2. **Output Delta (3M):** `δ^(L) = ∇_a L ⊙ σ'(z^(L))`.\n"
+                "3. **Hidden Delta & Weight Gradient (3M):** `δ^(l) = ((W^(l+1))ᵀ δ^(l+1)) ⊙ σ'(z^(l))`, `∂L/∂W^(l) = δ^(l)(a^(l-1))ᵀ`.\n"
+                "4. **Vanishing Gradient Fix (2M):** Sigmoid derivative maxes at `0.25`; ReLU (`σ'(z)=1` for `z>0`) keeps gradients healthy."
+            )
+        else:
+            q_ans = (
+                "### 📝 10-Mark VTU Exam Question — Transformers & ML\n"
+                "**Question:** *Explain Scaled Dot-Product Self-Attention vs Multi-Head Attention with matrix dimensions and positional encoding.* **(10 Marks)**\n\n"
+                "**Key Points to Write:** `Q, K, V` projections → `softmax((Q·Kᵀ)/√d_k)·V` → why dividing by `√d_k` prevents softmax saturation → parallel heads capturing different semantic relationships."
+            )
+        return FALLBACK_BANNER + q_ans, "teacher", ["How does Adam optimizer work?", "Explain CNN vs RNN simply", "Open Universal Study Guides"]
+
+    # Optimizers (Adam / SGD / RMSProp / Momentum)
+    if any(w in q_low for w in ["adam", "optimizer", "rmsprop", "momentum", "sgd"]):
+        adam_ans = (
+            "### ⚙️ How the Adam Optimizer Works\n"
+            "**Adam** (*Adaptive Moment Estimation*) combines the two best ideas in gradient descent:\n"
+            "1. **Momentum (1st Moment `m_t`):** Tracks the exponentially weighted average of past gradients (`m_t = β₁·m_{t-1} + (1-β₁)·g_t`) to smooth noisy steps and speed across valleys.\n"
+            "2. **RMSProp (2nd Moment `v_t`):** Tracks squared gradients (`v_t = β₂·v_{t-1} + (1-β₂)·g_t²`) so parameters with huge slopes automatically get smaller learning rates.\n"
+            "3. **Bias-Corrected Update:** `W ← W - η · (m̂_t / (√v̂_t + ε))` (default `β₁=0.9`, `β₂=0.999`, `η=0.001`)."
+        )
+        return FALLBACK_BANNER + adam_ans, "teacher", ["Teach me Backpropagation step-by-step", "Explain Overfitting & Regularization", "Explain CNN vs RNN simply"]
 
     # Concrete Python coding patterns when offline/no LLM key is configured
     if "binary search" in q_low:

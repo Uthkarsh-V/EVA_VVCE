@@ -83,4 +83,6 @@ def health():
         "status": "ok",
         "app": curr.app_name,
         "database_backend": "sqlite" if curr.is_sqlite else "postgresql_supabase",
+        "gemini_configured": bool(curr.gemini_api_key),
+        "gemini_model": curr.gemini_model,
     }
