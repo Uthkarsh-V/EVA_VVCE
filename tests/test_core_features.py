@@ -266,6 +266,34 @@ def test_gemini_style_cs_questions_not_hijacked_and_gemini_api_path(client, auth
     assert "Gemini-style explanation ready." in r_gem.json()["answer"]
     assert "Compare classical bits vs qubits" in r_gem.json()["thinking"]
 
+    # Verify auto-discovery when configured Gemini model returns HTTP 404
+    monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key")
+    monkeypatch.setattr("app.core.llm._DISCOVERED_GEMINI_MODELS", [])
+    get_settings.cache_clear()
+
+    class _FakeModelsResp:
+        status_code = 200
+
+        def json(self):
+            return {"models": [{"name": "models/gemini-3.8-flash", "supportedGenerationMethods": ["generateContent"]}]}
+
+    class _Fake404:
+        status_code = 404
+        text = "deprecated model"
+
+    def _fake_post(url, *a, **kw):
+        if "gemini-3.8-flash" in url:
+            return _FakeResp()
+        return _Fake404()
+
+    monkeypatch.setattr("app.core.llm.httpx.get", lambda *a, **kw: _FakeModelsResp())
+    monkeypatch.setattr("app.core.llm.httpx.post", _fake_post)
+    r_disc = client.post("/api/chat/ask", json={"query": "Explain qubits again simply"}, headers=headers)
+    get_settings.cache_clear()
+    monkeypatch.setattr("app.core.llm._DISCOVERED_GEMINI_MODELS", [])
+    assert r_disc.status_code == 200
+    assert "Gemini-style explanation ready." in r_disc.json()["answer"]
+
 
 def test_file_upload_chat_explanation_and_rbac_scan(client, auth_header):
     headers = auth_header("uthkarsh", "student123")

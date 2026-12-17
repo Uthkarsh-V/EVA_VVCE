@@ -309,6 +309,37 @@ def extract_uploaded_file_context(filename: str, content_bytes: bytes, content_t
     }
 
 
+_DISCOVERED_GEMINI_MODELS: list[str] = []
+
+
+def _discover_gemini_models(clean_key: str) -> list[str]:
+    """Fetch live active Gemini models supporting generateContent when static aliases 404."""
+    global _DISCOVERED_GEMINI_MODELS
+    if _DISCOVERED_GEMINI_MODELS:
+        return _DISCOVERED_GEMINI_MODELS
+    try:
+        r = httpx.get(
+            "https://generativelanguage.googleapis.com/v1beta/models",
+            headers={"x-goog-api-key": clean_key},
+            timeout=10.0,
+        )
+        if r.status_code == 200:
+            models = r.json().get("models") or []
+            usable = [
+                m["name"].split("/")[-1]
+                for m in models
+                if "generateContent" in (m.get("supportedGenerationMethods") or [])
+                and "gemini" in (m.get("name") or "").lower()
+                and not any(bad in (m.get("name") or "").lower() for bad in ["tts", "image", "audio", "robotics", "computer-use"])
+            ]
+            # Prefer newer/flash models first
+            usable.sort(key=lambda n: ("flash" not in n, "lite" in n, n), reverse=False)
+            _DISCOVERED_GEMINI_MODELS = usable[:5]
+    except Exception as exc:
+        logger.warning("Gemini model discovery failed: %s", exc)
+    return _DISCOVERED_GEMINI_MODELS
+
+
 def _call_gemini(
     api_key: str,
     model_name: str,
@@ -344,10 +375,18 @@ def _call_gemini(
         contents.append({"role": "user", "parts": user_parts})
 
     raw_mdl = (model_name or "gemini-2.5-flash").strip()
-    candidates_to_try = list(dict.fromkeys([raw_mdl, "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"]))
+    candidates_to_try = list(dict.fromkeys([raw_mdl, *_DISCOVERED_GEMINI_MODELS]))
+    tried: set[str] = set()
     last_err = "unknown"
+    idx = 0
 
-    for mdl in candidates_to_try:
+    while idx < len(candidates_to_try):
+        mdl = candidates_to_try[idx]
+        idx += 1
+        if mdl in tried:
+            continue
+        tried.add(mdl)
+
         gen_configs = [
             {"temperature": 0.5, "maxOutputTokens": 4096, "thinkingConfig": {"includeThoughts": True, "thinkingBudget": 512}},
             {"temperature": 0.5, "maxOutputTokens": 2048},
@@ -377,6 +416,11 @@ def _call_gemini(
                     err_snippet = resp.text[:160].replace("\n", " ")
                     last_err = f"{mdl}:HTTP_{resp.status_code}:{err_snippet}"
                     logger.warning("Gemini API %s returned HTTP %s: %s", mdl, resp.status_code, err_snippet)
+                    if resp.status_code == 404:
+                        for disc in _discover_gemini_models(clean_key):
+                            if disc not in tried and disc not in candidates_to_try:
+                                candidates_to_try.append(disc)
+                        break
                     if resp.status_code == 400 and "thinkingConfig" in cfg:
                         continue
                     break

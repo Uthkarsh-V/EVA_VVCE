@@ -896,6 +896,7 @@ th { color: var(--muted); font-weight: 700; font-size: 0.74rem; text-transform: 
   border-bottom: 1px solid var(--border); font-size: 0.86rem;
 }
 .bp-cloud-drawer iframe { width: 100%; height: 100%; border: none; background: #fff; }
+.eva-launcher.with-botpress-shift { right: 98px; }
 
 .mobile-only { display: none; }
 @media (max-width: 960px) {

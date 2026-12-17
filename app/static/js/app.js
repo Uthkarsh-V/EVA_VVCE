@@ -1307,11 +1307,25 @@ async function loadBotpressWidgetIfEnabled() {
     const cfg = await api("/api/system/botpress/public-config");
     if (!cfg.enabled || !cfg.webchat_url) return;
     if (cfg.webchat_url.endsWith(".js") && !document.getElementById("botpress-inject-script")) {
-      const sc = document.createElement("script");
-      sc.id = "botpress-inject-script";
-      sc.src = cfg.webchat_url;
-      sc.defer = true;
-      document.body.appendChild(sc);
+      const appendBotScript = () => {
+        if (document.getElementById("botpress-inject-script")) return;
+        const sc = document.createElement("script");
+        sc.id = "botpress-inject-script";
+        sc.src = cfg.webchat_url;
+        sc.defer = true;
+        document.body.appendChild(sc);
+        const evaLauncher = document.getElementById("eva-agent-launcher");
+        if (evaLauncher) evaLauncher.classList.add("with-botpress-shift");
+      };
+      if (!document.getElementById("botpress-webchat-core")) {
+        const core = document.createElement("script");
+        core.id = "botpress-webchat-core";
+        core.src = "https://cdn.botpress.cloud/webchat/v3.7/inject.js";
+        core.onload = appendBotScript;
+        document.body.appendChild(core);
+      } else {
+        appendBotScript();
+      }
       return;
     }
     if (/^https?:\/\//i.test(cfg.webchat_url) && !document.getElementById("botpress-cloud-fab")) {

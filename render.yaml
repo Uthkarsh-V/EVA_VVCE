@@ -24,4 +24,4 @@ services:
       - key: BOTPRESS_BOT_ID
         value: de1b09d1-86f8-4201-996d-3778844f3759
       - key: BOTPRESS_WEBCHAT_URL
-        value: https://cdn.botpress.cloud/webchat/v3.7/shareable.html?configUrl=https://files.bpcontent.cloud/2025/05/15/05/20250515053150-300PAAQF.json
+        value: https://files.bpcontent.cloud/2025/05/15/05/20250515053150-63I9PX0F.js
