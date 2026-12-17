@@ -1,10 +1,10 @@
 :root {
-  /* Cosmic Obsidian Default (Awwwards Scientific-Artistic Aesthetic) */
-  --bg: #04060e;
-  --surface: rgba(11, 16, 33, 0.72);
+  /* Cosmic Obsidian Default (Crisp High-Contrast Layered Surfaces) */
+  --bg: #050814;
+  --surface: rgba(13, 19, 38, 0.92);
   --surface-solid: #0d1326;
-  --surface-2: rgba(18, 26, 52, 0.78);
-  --border: rgba(148, 163, 184, 0.16);
+  --surface-2: rgba(20, 29, 56, 0.94);
+  --border: rgba(148, 163, 184, 0.2);
   --text: #f1f5f9;
   --muted: #94a3b8;
   --accent: #22d3ee;
@@ -122,7 +122,8 @@ code, pre, kbd, .hud-kicker, .hud-scale-pill {
 /* Login / Cosmic Entry */
 .login-screen {
   position: relative;
-  z-index: 2;
+  z-index: 5;
+  isolation: isolate;
   min-height: 100vh;
   display: flex;
   align-items: center;
@@ -190,16 +191,23 @@ code, pre, kbd, .hud-kicker, .hud-scale-pill {
 .orbit-3 { width: 232px; height: 232px; animation-duration: 28s; border-color: rgba(148, 163, 184, 0.22); }
 .orbit-node {
   position: absolute;
-  top: -9px;
+  top: -10px;
   left: 50%;
-  transform: translateX(-50%);
   font-size: 0.66rem;
   font-family: 'JetBrains Mono', monospace;
-  padding: 2px 7px;
+  padding: 2px 8px;
   border-radius: 999px;
   background: var(--surface-solid);
   border: 1px solid var(--border);
   color: var(--accent);
+  animation: orbitCounterSpin 18s linear infinite;
+}
+.orbit-1 .orbit-node { animation-duration: 12s; }
+.orbit-2 .orbit-node { animation-duration: 20s; animation-direction: normal; }
+.orbit-3 .orbit-node { animation-duration: 28s; }
+@keyframes orbitCounterSpin {
+  from { transform: translateX(-50%) rotate(0deg); }
+  to { transform: translateX(-50%) rotate(-360deg); }
 }
 .orbit-core {
   width: 62px;
@@ -220,7 +228,6 @@ code, pre, kbd, .hud-kicker, .hud-scale-pill {
 .hero-highlights { display: flex; flex-wrap: wrap; gap: 8px; }
 .highlight-pill {
   background: var(--surface);
-  backdrop-filter: blur(16px);
   border: 1px solid var(--border);
   padding: 6px 12px;
   border-radius: 999px;
@@ -230,7 +237,6 @@ code, pre, kbd, .hud-kicker, .hud-scale-pill {
 
 .login-card {
   background: var(--surface);
-  backdrop-filter: blur(22px);
   border: 1px solid var(--border);
   border-radius: 22px;
   padding: 28px;
@@ -353,23 +359,18 @@ input:focus, select:focus, textarea:focus {
 .icon-btn:hover { border-color: var(--accent); }
 .error-text { color: var(--danger); font-size: 0.85rem; font-weight: 500; }
 
-/* Workspace Shell */
+/* Workspace Shell — Keep root free of filter/transform so Brave/Chrome never drops compositing */
 .app-shell {
   position: relative;
-  z-index: 2;
+  z-index: 5;
+  isolation: isolate;
   display: flex;
   min-height: 100vh;
-  animation: cosmicEnter 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-@keyframes cosmicEnter {
-  from { opacity: 0; transform: scale(1.03); filter: blur(4px); }
-  to { opacity: 1; transform: scale(1); filter: blur(0); }
 }
 
 .sidebar {
   width: 266px;
   background: var(--surface);
-  backdrop-filter: blur(22px);
   border-right: 1px solid var(--border);
   display: flex;
   flex-direction: column;
@@ -434,21 +435,21 @@ input:focus, select:focus, textarea:focus {
   font-family: 'JetBrains Mono', monospace;
 }
 
-.main-content { flex: 1; padding: 16px 28px 34px; overflow-y: auto; max-width: 1460px; }
+.main-content { flex: 1; padding: 16px 28px 92px; overflow-y: auto; max-width: 1460px; }
 .topbar {
   position: sticky; top: 0; z-index: 30;
-  background: rgba(4, 6, 14, 0.65);
-  backdrop-filter: blur(18px);
-  display: flex; justify-content: space-between; align-items: center;
+  background: rgba(5, 8, 20, 0.94);
+  display: flex; justify-content: space-between; align-items: center; gap: 14px;
   margin-bottom: 22px; padding: 10px 0 14px; border-bottom: 1px solid var(--border);
 }
-[data-theme="light"] .topbar { background: rgba(241, 245, 251, 0.78); }
-.topbar-left { display: flex; align-items: center; gap: 12px; }
+[data-theme="light"] .topbar { background: rgba(241, 245, 251, 0.94); }
+.topbar-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .topbar-left h2 {
   font-family: 'Cormorant Garamond', Georgia, serif;
   font-size: 1.75rem; line-height: 1.05; font-weight: 600;
 }
-.topbar-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.topbar-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+@media (max-width: 1260px) { .hud-scale-pill { display: none; } }
 
 .hud-scale-pill {
   font-size: 0.71rem; padding: 4px 10px; border-radius: 999px;
@@ -474,16 +475,11 @@ input:focus, select:focus, textarea:focus {
 .pill-btn { cursor: pointer; font-family: inherit; }
 .pill-success { color: var(--success); background: var(--success-soft); border-color: rgba(52, 211, 153, 0.25); }
 
-.tab-panel { display: none; animation: scaleReveal 0.24s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.tab-panel { display: none; }
 .tab-panel.active { display: block; }
-@keyframes scaleReveal {
-  from { opacity: 0; transform: translateY(8px) scale(0.99); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
-}
 
 .card {
   background: var(--surface);
-  backdrop-filter: blur(20px);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 18px 20px;
@@ -495,8 +491,7 @@ input:focus, select:focus, textarea:focus {
 
 .welcome-banner {
   background: linear-gradient(125deg, rgba(34, 211, 238, 0.14), rgba(168, 85, 247, 0.12));
-  backdrop-filter: blur(18px);
-  border: 1px solid rgba(34, 211, 238, 0.26);
+  border: 1px solid rgba(34, 211, 238, 0.28);
   border-radius: 20px;
   padding: 24px 26px;
   display: flex;
@@ -534,7 +529,7 @@ input:focus, select:focus, textarea:focus {
 .ico-blue { background: rgba(99, 102, 241, 0.16); }
 .ico-green { background: var(--success-soft); }
 
-.legend-inline { display: flex; align-items: center; gap: 8px; }
+.legend-inline { display: flex; align-items: center; gap: 8px; white-space: nowrap; flex-shrink: 0; }
 .leg-dot { width: 9px; height: 9px; border-radius: 3px; display: inline-block; }
 .leg-cyan { background: var(--accent); }
 .leg-violet { background: var(--accent-violet); }
@@ -556,7 +551,7 @@ input:focus, select:focus, textarea:focus {
 }
 .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; }
 .kpi-card {
-  background: var(--surface); backdrop-filter: blur(18px);
+  background: var(--surface);
   border: 1px solid var(--border); border-radius: var(--radius); padding: 16px;
   box-shadow: var(--shadow);
 }
