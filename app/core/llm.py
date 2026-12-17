@@ -11,6 +11,7 @@ import httpx
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
+from app.core.agent_spec import build_eva_system_prompt
 from app.models import AttendanceRecord, ChatMessage, ExamSchedule, InternalMark, Subject, User
 
 logger = logging.getLogger(__name__)
@@ -523,12 +524,11 @@ def generate_mentor_with_thinking(
             for s in matched_subjects
         )
 
-    system_prompt = (
-        PERSONA_PROMPTS[active_persona]
-        + " Think step-by-step before answering and respond thoroughly like Google Gemini: clear structure, crisp intuition, runnable code blocks, concrete examples, and helpful next steps."
-        + f" User tier: {role}. Never fabricate official VVCE dates, fees, or marks."
-        + (f" Verified personal student context: {personal_ctx}" if personal_ctx else "")
-        + (f" VVCE Course Syllabus Modules: {syllabus_ctx}" if syllabus_ctx else "")
+    system_prompt = build_eva_system_prompt(
+        PERSONA_PROMPTS[active_persona],
+        role,
+        personal_ctx=personal_ctx,
+        syllabus_ctx=syllabus_ctx,
     )
 
     llm_query = query
@@ -583,6 +583,22 @@ def generate_mentor_with_thinking(
             f"3. Reasoning: {reason}"
         )
         return ans, p_mode, fups, full_trace
+
+    # Escalation to human Faculty / Class Advisor / HOD for official disputes or exceptions
+    if any(w in q_low for w in ["revaluation", "grade correction", "marks dispute", "fee waiver", "scholarship", "medical exemption", "human advisor", "connect me to", "escalate"]):
+        esc = (
+            "### 🎓 Connecting You to a VVCE Faculty / Academic Specialist\n"
+            "Because official mark corrections, medical condonation waivers, and scholarship approvals require verified faculty review, let's route this cleanly:\n"
+            "1. **Course / Subject Lead:** Contact **Prof. Seema H R** (`seema.hr@vvce.ac.in`) for `BAI515A` / AIML course reviews.\n"
+            "2. **Department Escalation:** Reach **Dr. HOD — Dept. of CSE (AI & ML)** (`hodaiml@vvce.ac.in` • Office: `+91-8214276326`) with your USN and supporting medical/receipt proof.\n"
+            + (f"\n📌 **Your Current Profile Context:** {personal_ctx}" if personal_ctx else "")
+        )
+        return _with_trace(
+            FALLBACK_BANNER + esc,
+            "resource",
+            ["Check my attendance percentage", "What does the handbook say about condonation?", "Make a study plan from my records"],
+            "Detected out-of-scope official approval/dispute request; escalated to human Faculty & HOD contacts.",
+        )
 
     # Multi-slide / pasted lecture-note breakdown (when user pastes long notes + "EXPLAIN THIS")
     if len(query.strip()) > 160 or re.search(r"\bSlide\s*\d+\b", query, re.IGNORECASE):

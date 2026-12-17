@@ -317,3 +317,18 @@ def test_pasted_ml_slides_not_hijacked_by_library_rag(client, auth_header):
     assert "RBF Kernel Trick" in body["answer"]
     assert "Ridge" in body["answer"]
     assert "Bypassed campus handbook RAG" in body["thinking"]
+
+    # Check E.V.A Agent Specification endpoint & Faculty escalation flow
+    spec = client.get("/api/system/agent-spec")
+    assert spec.status_code == 200
+    assert "## Identity" in spec.json()["spec"]
+    assert "## Guardrails" in spec.json()["spec"]
+
+    esc = client.post(
+        "/api/chat/ask",
+        json={"query": "I need a medical exemption and grade correction revaluation"},
+        headers=headers,
+    )
+    assert esc.status_code == 200
+    assert "Prof. Seema H R" in esc.json()["answer"]
+    assert "Dr. HOD" in esc.json()["answer"]

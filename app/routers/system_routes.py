@@ -10,6 +10,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
 from app.config import BASE_DIR, get_settings
+from app.core.agent_spec import EVA_SYSTEM_SPEC
 from app.core.router import process_eva_query
 from app.database import SessionLocal, get_db, init_db, normalize_db_url, reconfigure_database
 from app.models import AuditLog, DocumentChunk, Notice, Subject, User
@@ -246,3 +247,9 @@ def botpress_webhook_bridge(
         "citations": [c.model_dump() for c in res.citations],
         "rbac_blocked": res.rbac_blocked,
     }
+
+
+@router.get("/api/system/agent-spec")
+def get_eva_agent_spec():
+    """Return E.V.A's structured System Specification (Identity, Scope, Guardrails, & Instructions)."""
+    return {"name": "E.V.A — VVCE CSE (AI & ML)", "spec": EVA_SYSTEM_SPEC}
