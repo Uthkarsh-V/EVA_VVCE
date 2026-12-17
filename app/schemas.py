@@ -43,7 +43,7 @@ class TokenResponse(BaseModel):
 
 
 class ChatRequest(BaseModel):
-    query: str = Field(..., min_length=1, max_length=2000)
+    query: str = Field(..., min_length=1, max_length=8000)
     persona: str = Field("auto", pattern="^(auto|teacher|friend|resource)$")
 
 

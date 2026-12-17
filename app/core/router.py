@@ -246,9 +246,10 @@ def process_eva_query(
         answer = format_cited_rag_answer(normalized_query, citations)
         follow_ups = ["What are the library borrowing rules?", "Explain CIE & SEE passing criteria"]
     else:
-        # First check if RBAC-filtered RAG has a strong policy hit before mentor/LLM fallback
-        rag_hits = retrieve_with_rbac(db, normalized_query, ctx.allowed_doc_namespaces, top_k=2)
-        if rag_hits and rag_hits[0].score >= 0.42:
+        # Only try handbook RAG on short non-educational queries to prevent study notes/prompts from matching library rules
+        allow_rag_probe = pred.method != "mentor_rule" and len(normalized_query) <= 180
+        rag_hits = retrieve_with_rbac(db, normalized_query, ctx.allowed_doc_namespaces, top_k=2) if allow_rag_probe else []
+        if rag_hits and rag_hits[0].score >= 0.56:
             route_taken = "rag"
             citations = rag_hits
             answer = format_cited_rag_answer(normalized_query, citations)

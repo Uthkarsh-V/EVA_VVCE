@@ -296,3 +296,24 @@ def test_file_upload_chat_explanation_and_rbac_scan(client, auth_header):
     assert r_bad.status_code == 200
     assert r_bad.json()["rbac_blocked"] is True
     assert r_bad.json()["route_taken"] == "blocked_rbac"
+
+
+def test_pasted_ml_slides_not_hijacked_by_library_rag(client, auth_header):
+    headers = auth_header("uthkarsh", "student123")
+    slides_prompt = (
+        "Linear Regression & Gradient Descent Linear Regression minimizes Mean Squared Error using Normal Equation or Gradient Descent. "
+        "Random Forest uses bagging across decorrelated trees; Gradient Boosting trains trees sequentially on residuals. "
+        "Slide 3 Bias-Variance Tradeoff Bias-Variance Tradeoff balances underfitting (high bias) and overfitting (high variance). "
+        "Slide 4 Ridge & Lasso Regularization L2 Ridge shrinks weights smoothly while L1 Lasso induces sparsity for feature selection. "
+        "Slide 5 Support Vector Machines Support Vector Machines find the maximum-margin hyperplane separating classes. "
+        "PCA projects data onto orthogonal eigenvectors of the covariance matrix with largest variance. "
+        "Slide 7 RBF Kernel Trick The Kernel Trick computes inner products in high-dimensional space using RBF or Polynomial kernels without explicit projection. EXPLAIN THIS"
+    )
+    r = client.post("/api/chat/ask", json={"query": slides_prompt}, headers=headers)
+    assert r.status_code == 200
+    body = r.json()
+    assert body["route_taken"] == "llm_fallback"
+    assert "Library Borrowing" not in body["answer"]
+    assert "RBF Kernel Trick" in body["answer"]
+    assert "Ridge" in body["answer"]
+    assert "Bypassed campus handbook RAG" in body["thinking"]

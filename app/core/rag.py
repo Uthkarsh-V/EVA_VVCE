@@ -18,7 +18,9 @@ STOP_WORDS = {
     "a", "an", "and", "are", "as", "at", "be", "by", "for", "from", "has", "he",
     "in", "is", "it", "its", "of", "on", "or", "that", "the", "to", "was", "were",
     "will", "with", "what", "when", "where", "who", "how", "why", "explain", "tell",
-    "me", "about", "does", "do", "say", "can", "i", "my",
+    "me", "about", "does", "do", "say", "can", "i", "my", "using", "used", "use",
+    "may", "must", "also", "per", "each", "only", "their", "this", "these", "those",
+    "such", "both", "more", "most", "into", "between", "without", "find",
 }
 
 

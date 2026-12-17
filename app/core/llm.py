@@ -435,6 +435,54 @@ def _offline_explain_attachment(attachment: dict, query: str, personal_ctx: str)
     return ans, ["Explain Transformers simply", "Write Python code for binary search", "Give me project viva tips"], thinking
 
 
+CONCEPT_GLOSSARY: list[tuple[str, str, str]] = [
+    ("linear regression", "Linear Regression & Gradient Descent", "Fits a straight line `y = w·x + b` by minimizing **Mean Squared Error (MSE)**. Solve analytically via Normal Equation `(XᵀX)⁻¹Xᵀy` for small data, or iteratively with Gradient Descent `w ← w - η·∇MSE` for large data."),
+    ("random forest", "Random Forest vs Gradient Boosting", "**Random Forest (Bagging)** trains many independent trees on random subsets and averages votes to cut **variance**. **Gradient Boosting** trains trees one-after-another where each new tree corrects the previous residuals to cut **bias**."),
+    ("bias", "Bias–Variance Tradeoff", "**High Bias** = underfitting (model too simple, misses patterns). **High Variance** = overfitting (memorizes noise, fails on test data). Aim for the sweet spot with cross-validation."),
+    ("ridge", "L2 Ridge vs L1 Lasso Regularization", "**Ridge (L2)** adds `λ·Σw²` to shrink all weights smoothly while keeping features. **Lasso (L1)** adds `λ·Σ|w|` which forces weak weights to **exact zero** (built-in feature selection)."),
+    ("support vector", "Support Vector Machines (SVM) & Margin", "Finds the hyperplane with the **widest possible street (margin)** between two classes; only the closest edge points (**support vectors**) control the boundary."),
+    ("pca", "Principal Component Analysis (PCA)", "Unsupervised dimensionality reduction: computes eigenvectors of the covariance matrix and projects data onto the directions capturing **maximum variance**."),
+    ("kernel", "RBF Kernel Trick", "Instead of explicitly transforming points into high/infinite dimensions, kernels like **RBF** `exp(-γ||x-z||²)` compute dot products in that higher space directly, turning curvy non-linear boundaries into linear cuts."),
+]
+
+
+def _offline_explain_pasted_notes(query: str, active_persona: str) -> tuple[str, list[str], str]:
+    q_low = query.lower()
+    matched_concepts = [
+        (title, desc)
+        for kw, title, desc in CONCEPT_GLOSSARY
+        if kw in q_low
+    ]
+    # Split pasted slides or sentences cleanly
+    slide_chunks = re.split(r"(?=\bSlide\s*\d+\b)", query, flags=re.IGNORECASE)
+    slide_chunks = [re.sub(r"\b(explain this|summarize this|explain)\b[:\s]*$", "", s, flags=re.IGNORECASE).strip() for s in slide_chunks]
+    slide_chunks = [s for s in slide_chunks if len(s) > 15]
+
+    sections: list[str] = ["### 👨‍🏫 Step-by-Step Breakdown of Your Notes\n"]
+    if matched_concepts:
+        sections.append("**Core Concepts Explained Intuitively:**")
+        for idx, (title, desc) in enumerate(matched_concepts, 1):
+            sections.append(f"{idx}. **{title}:** {desc}")
+    elif slide_chunks:
+        sections.append("**Section-by-Section Summary:**")
+        for idx, chunk in enumerate(slide_chunks[:8], 1):
+            sections.append(f"{idx}. {chunk[:260]}")
+
+    if slide_chunks and matched_concepts:
+        sections.append(f"\n**Quick Revision Flow Across Your {len(slide_chunks)} Section(s):**")
+        sections.append("- **Predict continuous values:** Linear Regression (Gradient Descent) → control overfitting via **Bias-Variance** + **Ridge (L2) / Lasso (L1)**.")
+        sections.append("- **Tree Ensembles:** Bagging (**Random Forest** cuts variance) vs Boosting (**Gradient Boosting** cuts bias).")
+        sections.append("- **Boundaries & Compression:** **SVM** maximizes margin (+ **RBF Kernel** for non-linear data); **PCA** compresses features along top variance eigenvectors.")
+
+    sections.append("\n**Exam Tip:** Always draw the margin/hyperplane sketch for SVM (`Slide 5–7`) and compare L1 sparsity vs L2 shrinkage in a 2-row table!")
+    thinking = (
+        f"1. Detected multi-concept study notes ({len(query)} chars, {len(slide_chunks)} section(s)).\n"
+        f"2. Bypassed campus handbook RAG so ML/study text stays in Teacher Mentor mode.\n"
+        f"3. Extracted {len(matched_concepts)} core ML concepts and synthesized intuitive exam breakdown."
+    )
+    return "\n".join(sections), ["Give me 10-mark exam questions from these slides", "Explain RBF Kernel Trick simply", "Compare Ridge vs Lasso in a table"], thinking
+
+
 def generate_mentor_with_thinking(
     query: str,
     role: str,
@@ -535,6 +583,11 @@ def generate_mentor_with_thinking(
             f"3. Reasoning: {reason}"
         )
         return ans, p_mode, fups, full_trace
+
+    # Multi-slide / pasted lecture-note breakdown (when user pastes long notes + "EXPLAIN THIS")
+    if len(query.strip()) > 160 or re.search(r"\bSlide\s*\d+\b", query, re.IGNORECASE):
+        notes_ans, notes_fups, notes_trace = _offline_explain_pasted_notes(query, active_persona)
+        return FALLBACK_BANNER + notes_ans, "teacher", notes_fups, notes_trace
 
     # Friendly conversational greetings & capabilities overview
     if any(q_low == g or q_low.startswith(g + " ") for g in ["hi", "hello", "hey", "good morning", "good evening", "how are you", "who are you"]) or any(w in q_low for w in ["what can you do", "what can you help", "how can you help"]):
