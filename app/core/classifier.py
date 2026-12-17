@@ -170,7 +170,7 @@ DETERMINISTIC_RULES: list[tuple[str, list[str]]] = [
     ("management_analytics", ["management analytics", "fee collection report", "at-risk student", "at risk count", "result trends"]),
     ("timetable_generate", ["generate timetable", "clash-free timetable", "clash free timetable", "regenerate timetable"]),
     ("feedback_survey", ["feedback survey", "give feedback", "faculty feedback", "start survey", "ioncudos"]),
-    ("universal_study_guide", ["universal study guide", "study guide", "question bank", "merged notes", "universal ppt"]),
+    ("universal_study_guide", ["universal study guide", "universal study guides", "study guide", "study guides", "question bank", "question banks", "merged notes", "universal ppt"]),
     ("achievements_lookup", ["my achievement", "achievement points", "my points", "award", "leaderboard", "volunteer points"]),
     ("arxiv_research", ["arxiv", "research paper", "ieee template", "acm template", "springer"]),
     ("parent_alerts", ["whatsapp alert", "parent alert", "kannada", "hindi", "quiet hours"]),

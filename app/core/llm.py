@@ -316,32 +316,47 @@ def _call_gemini(
     history_msgs: list[dict],
     query: str,
     inline_part: tuple[str, str] | None = None,
-) -> tuple[str | None, str]:
-    if not api_key:
-        return None, ""
-    contents = [
-        {"role": "model" if m["role"] == "assistant" else "user", "parts": [{"text": m["content"]}]}
-        for m in history_msgs
-    ]
-    user_parts: list[dict] = [{"text": query}]
+) -> tuple[str | None, str, str]:
+    clean_key = (api_key or "").strip().strip('"').strip("'")
+    if not clean_key:
+        return None, "", "not_configured"
+
+    # Build strictly alternating non-empty Gemini contents (user -> model -> user)
+    contents: list[dict] = []
+    for m in history_msgs:
+        txt = (m.get("content") or "").strip()
+        if not txt:
+            continue
+        role = "model" if m.get("role") == "assistant" else "user"
+        if not contents and role == "model":
+            continue
+        if contents and contents[-1]["role"] == role:
+            contents[-1]["parts"].append({"text": txt})
+        else:
+            contents.append({"role": role, "parts": [{"text": txt}]})
+
+    user_parts: list[dict] = [{"text": query.strip() or "Help me understand this."}]
     if inline_part and inline_part[0] and inline_part[1]:
         user_parts.append({"inlineData": {"mimeType": inline_part[0], "data": inline_part[1]}})
-    contents.append({"role": "user", "parts": user_parts})
+    if contents and contents[-1]["role"] == "user":
+        contents[-1]["parts"].extend(user_parts)
+    else:
+        contents.append({"role": "user", "parts": user_parts})
 
-    candidates_to_try = [model_name]
-    if model_name != "gemini-2.0-flash":
-        candidates_to_try.append("gemini-2.0-flash")
+    raw_mdl = (model_name or "gemini-2.5-flash").strip()
+    candidates_to_try = list(dict.fromkeys([raw_mdl, "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"]))
+    last_err = "unknown"
 
     for mdl in candidates_to_try:
         gen_configs = [
-            {"temperature": 0.5, "maxOutputTokens": 1200, "thinkingConfig": {"includeThoughts": True, "thinkingBudget": 1024}},
-            {"temperature": 0.5, "maxOutputTokens": 1200},
+            {"temperature": 0.5, "maxOutputTokens": 4096, "thinkingConfig": {"includeThoughts": True, "thinkingBudget": 512}},
+            {"temperature": 0.5, "maxOutputTokens": 2048},
         ]
         for cfg in gen_configs:
             try:
                 resp = httpx.post(
                     f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent",
-                    headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
+                    headers={"x-goog-api-key": clean_key, "Content-Type": "application/json"},
                     json={
                         "systemInstruction": {"parts": [{"text": system_prompt}]},
                         "contents": contents,
@@ -356,16 +371,20 @@ def _call_gemini(
                         thoughts = "\n".join(p.get("text", "") for p in parts if p.get("thought")).strip()
                         text = "".join(p.get("text", "") for p in parts if not p.get("thought")).strip()
                         if text:
-                            return text, thoughts
-                elif resp.status_code == 400 and "thinkingConfig" in cfg:
-                    continue
+                            return text, thoughts, f"ok:{mdl}"
+                    last_err = f"{mdl}:empty_candidates"
                 else:
-                    logger.warning("Gemini API %s returned HTTP %s: %s", mdl, resp.status_code, resp.text[:220])
+                    err_snippet = resp.text[:160].replace("\n", " ")
+                    last_err = f"{mdl}:HTTP_{resp.status_code}:{err_snippet}"
+                    logger.warning("Gemini API %s returned HTTP %s: %s", mdl, resp.status_code, err_snippet)
+                    if resp.status_code == 400 and "thinkingConfig" in cfg:
+                        continue
                     break
             except Exception as exc:
+                last_err = f"{mdl}:EXC:{exc}"
                 logger.warning("Gemini API call error for %s: %s", mdl, exc)
                 break
-    return None, ""
+    return None, "", last_err
 
 
 def _call_openai_compat(api_url: str, api_key: str, model_name: str, system_prompt: str, history_msgs: list[dict], query: str) -> str | None:
@@ -542,7 +561,7 @@ def generate_mentor_with_thinking(
             + (f"\n--- File Content ---\n{att_text}" if att_text else "")
         )
 
-    llm_text, gemini_thoughts = _call_gemini(
+    llm_text, gemini_thoughts, gemini_diag = _call_gemini(
         live_settings.gemini_api_key,
         live_settings.gemini_model,
         system_prompt,
@@ -577,10 +596,11 @@ def generate_mentor_with_thinking(
         return FALLBACK_BANNER + ans, active_persona, fups, att_trace
 
     def _with_trace(ans: str, p_mode: str, fups: list[str], reason: str) -> tuple[str, str, list[str], str]:
+        gem_note = f"\n4. Gemini Status: `{gemini_diag}`" if gemini_diag and gemini_diag != "not_configured" else ""
         full_trace = (
             f"1. Persona: `{p_mode}` mode | Student-life context: {'attached' if personal_ctx else 'none'}.\n"
             f"2. Course match: `{', '.join(s.code for s in matched_subjects) or 'general'}`.\n"
-            f"3. Reasoning: {reason}"
+            f"3. Reasoning: {reason}{gem_note}"
         )
         return ans, p_mode, fups, full_trace
 
@@ -722,9 +742,9 @@ def generate_mentor_with_thinking(
             "Prioritized upcoming exams and <80% attendance subjects from student SQL snapshot.",
         )
 
-    # Curated Teacher / Friend / Resource Knowledge Base
+    # Curated Teacher / Friend / Resource Knowledge Base (word-boundary safe so 'os' never matches 'photosynthesis')
     for keywords, body, followups in TOPIC_KB:
-        if any(kw in q_low for kw in keywords):
+        if any(re.search(rf"\b{re.escape(kw)}\b", q_low) for kw in keywords):
             extra = f"\n\n📌 **Your Personal Snapshot:** {personal_ctx}" if (personal_ctx and active_persona == "friend") else ""
             return _with_trace(FALLBACK_BANNER + body + extra, active_persona, followups, f"Matched domain topic keywords (`{keywords[0]}`) and formatted Teacher/Friend/Resource guide.")
 
