@@ -1,6 +1,5 @@
 -- E.V.A (Educational Virtual Assistant) - Supabase / PostgreSQL Schema
--- Run this in your Supabase SQL Editor if connecting DATABASE_URL to Supabase Postgres.
--- Mirrors app/models.py and adds Supabase Row-Level Security (RLS) policies for namespace isolation.
+-- Mirrors app/models.py with indexes and Row-Level Security (RLS) enabled on all public tables.
 
 CREATE TABLE IF NOT EXISTS users (
     id SERIAL PRIMARY KEY,
@@ -258,17 +257,60 @@ CREATE TABLE IF NOT EXISTS audit_logs (
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
--- Example Supabase RLS policies enforcing retrieval-layer namespace isolation:
-ALTER TABLE document_chunks ENABLE ROW LEVEL SECURITY;
-ALTER TABLE notices ENABLE ROW LEVEL SECURITY;
+-- Indexes on foreign keys and retrieval-gate columns
+CREATE INDEX IF NOT EXISTS idx_timetable_sec_active ON timetable_slots(section, is_active);
+CREATE INDEX IF NOT EXISTS idx_att_student ON attendance_records(student_usn);
+CREATE INDEX IF NOT EXISTS idx_marks_student ON internal_marks(student_usn);
+CREATE INDEX IF NOT EXISTS idx_fees_student_status ON fee_records(student_usn, status);
+CREATE INDEX IF NOT EXISTS idx_notices_ns ON notices(namespace);
+CREATE INDEX IF NOT EXISTS idx_chunks_doc_id ON document_chunks(document_id);
+CREATE INDEX IF NOT EXISTS idx_chunks_ns ON document_chunks(namespace);
+CREATE INDEX IF NOT EXISTS idx_surveys_student ON feedback_survey_sessions(student_usn, subject_code);
+CREATE INDEX IF NOT EXISTS idx_materials_subj ON study_materials(subject_code, section);
+CREATE INDEX IF NOT EXISTS idx_ach_student_status ON student_achievements(student_usn, status);
+CREATE INDEX IF NOT EXISTS idx_parent_alerts_parent ON parent_alerts(parent_user_id);
+CREATE INDEX IF NOT EXISTS idx_chat_user_id ON chat_messages(user_id);
+CREATE INDEX IF NOT EXISTS idx_audit_rbac_created ON audit_logs(rbac_status, created_at DESC);
 
--- When using Supabase JWT claims (app.role), chunks are filtered at the DB layer:
+-- Enable Row-Level Security on ALL exposed public tables (defense-in-depth alongside Python RBAC Gate)
+ALTER TABLE users ENABLE ROW LEVEL SECURITY;
+ALTER TABLE subjects ENABLE ROW LEVEL SECURITY;
+ALTER TABLE timetable_slots ENABLE ROW LEVEL SECURITY;
+ALTER TABLE faculty_availability ENABLE ROW LEVEL SECURITY;
+ALTER TABLE exam_schedules ENABLE ROW LEVEL SECURITY;
+ALTER TABLE attendance_records ENABLE ROW LEVEL SECURITY;
+ALTER TABLE internal_marks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE fee_records ENABLE ROW LEVEL SECURITY;
+ALTER TABLE notices ENABLE ROW LEVEL SECURITY;
+ALTER TABLE knowledge_documents ENABLE ROW LEVEL SECURITY;
+ALTER TABLE document_chunks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE feedback_survey_sessions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE study_materials ENABLE ROW LEVEL SECURITY;
+ALTER TABLE universal_study_guides ENABLE ROW LEVEL SECURITY;
+ALTER TABLE student_achievements ENABLE ROW LEVEL SECURITY;
+ALTER TABLE parent_preferences ENABLE ROW LEVEL SECURITY;
+ALTER TABLE parent_alerts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE chat_messages ENABLE ROW LEVEL SECURITY;
+ALTER TABLE audit_logs ENABLE ROW LEVEL SECURITY;
+
+-- Namespace-isolated RLS SELECT policies using app_metadata.role (never user_metadata)
 DROP POLICY IF EXISTS eva_chunk_namespace_gate ON document_chunks;
 CREATE POLICY eva_chunk_namespace_gate ON document_chunks
     FOR SELECT
+    TO authenticated
     USING (
         namespace = 'public'
-        OR (current_setting('request.jwt.claim.role', true) = 'student' AND namespace IN ('public', 'student_shared'))
-        OR (current_setting('request.jwt.claim.role', true) = 'staff' AND namespace IN ('public', 'student_shared', 'staff_private'))
-        OR (current_setting('request.jwt.claim.role', true) = 'management' AND namespace IN ('public', 'staff_private', 'management_analytics'))
+        OR (((select auth.jwt()) -> 'app_metadata' ->> 'role') = 'student' AND namespace IN ('public', 'student_shared'))
+        OR (((select auth.jwt()) -> 'app_metadata' ->> 'role') = 'staff' AND namespace IN ('public', 'student_shared', 'staff_private'))
+        OR (((select auth.jwt()) -> 'app_metadata' ->> 'role') = 'management' AND namespace IN ('public', 'staff_private', 'management_analytics'))
+    );
+
+DROP POLICY IF EXISTS eva_notices_namespace_gate ON notices;
+CREATE POLICY eva_notices_namespace_gate ON notices
+    FOR SELECT
+    TO authenticated
+    USING (
+        namespace = 'public'
+        OR (((select auth.jwt()) -> 'app_metadata' ->> 'role') = 'staff' AND namespace IN ('public', 'staff_private'))
+        OR (((select auth.jwt()) -> 'app_metadata' ->> 'role') = 'management' AND namespace IN ('public', 'staff_private', 'management_analytics'))
     );

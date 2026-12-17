@@ -1298,6 +1298,14 @@ async function openIntegrationsModal() {
   formWrap.classList.remove("hidden");
   try {
     const st = await api("/api/system/db-status");
+    if (st.supabase_url && !document.getElementById("sb-url").value) {
+      document.getElementById("sb-url").value = st.supabase_url;
+      const refMatch = st.supabase_url.match(/https:\/\/([a-z0-9]+)\.supabase\.co/i);
+      if (refMatch && !document.getElementById("sb-db-uri").value) {
+        document.getElementById("sb-db-uri").value =
+          `postgresql://postgres.${refMatch[1]}:[YOUR-DB-PASSWORD]@aws-0-ap-south-1.pooler.supabase.com:5432/postgres`;
+      }
+    }
     box.innerHTML = `
       <div class="row-between">
         <strong>Active Backend: <span class="badge ${st.backend === "sqlite" ? "badge-llm" : "badge-tool"}">${escapeHtml(st.backend)}</span></strong>
